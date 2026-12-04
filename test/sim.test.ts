@@ -65,6 +65,23 @@ describe('buildings and soldiers', () => {
   });
 });
 
+describe('spells', () => {
+  it('can be upgraded, and a higher level hits harder and recharges sooner', () => {
+    const hit = (level: number) => {
+      const s = createGame();
+      s.players[0].gold = 5000;
+      s.players[0].spellCd.ulka = 0;
+      for (let i = 1; i < level; i++) step(s, [[{ type: 'spellUp', spell: 'ulka' }], []]);
+      s.units.push({ id: 99, owner: 1, type: 'gaja', level: 1, x: 500, hp: 320, maxHp: 320, cooldown: 0, slowLeft: 0 });
+      step(s, [[{ type: 'spell', spell: 'ulka', x: 500 }], []]);
+      return { hp: s.units.find(u => u.id === 99)!.hp, cd: s.players[0].spellCd.ulka };
+    };
+    const one = hit(1), three = hit(3);
+    expect(three.hp).toBeLessThan(one.hp);
+    expect(three.cd).toBeLessThan(one.cd);
+  });
+});
+
 describe('full match', () => {
   it('two bots always finish, and the same seeds replay identically', () => {
     const play = (seed: number) => {

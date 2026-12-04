@@ -74,6 +74,10 @@ export const RULES = {
   levelStatFactor: [1, 1.15, 1.3],     // hp and damage multiplier of soldiers by building level
   levelIncomeFactor: [1, 1.8, 2.6],    // mine income multiplier by level
   gateArchers: { damage: 14, interval: 1.0, range: 120 },
+  spellUpCosts: [150, 260],          // gold to take a spell to level 2, then level 3
+  spellPower: [1, 1.4, 1.8],          // damage, heal and frost duration multiplier by spell level
+  spellCdFactor: [1, 0.85, 0.7],      // cooldown multiplier by spell level
+  suddenDeathRecharge: 2.5,           // spells recharge this much faster once sudden death starts
   spellFirstReady: 12,      // seconds into the match before any spell can be cast
   slowFactor: 0.5,
   suddenDeathAt: 360,       // seconds; from here gates crumble and their archers stop shooting

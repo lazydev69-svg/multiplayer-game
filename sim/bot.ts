@@ -2,7 +2,7 @@
 // and it runs anywhere the sim runs (browser now, server later for filling empty rooms).
 
 import { BUILDINGS, RULES, SPELLS, BuildingType, UnitType } from './data';
-import { GameState, Input, PlayerId, dirOf, gateX, upgradeCost, whyNot } from './sim';
+import { GameState, Input, PlayerId, dirOf, gateX, spellUpCost, upgradeCost, whyNot } from './sim';
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
 
@@ -132,6 +132,13 @@ export function createBot(me: PlayerId, difficulty: Difficulty, seed = 1): Bot {
         });
         const reserve = free >= 0 ? 200 : 0;
         if (bestPlot >= 0 && pl.gold >= bestCost + reserve) out.push({ type: 'upgrade', plot: bestPlot });
+        else if (free < 0 && cfg.spells) {
+          // Nothing left to build: put spare gold into spells, meteor first.
+          for (const spell of ['ulka', 'amrit', 'hima'] as const) {
+            const cost = spellUpCost(s, me, spell);
+            if (cost !== null && pl.gold >= cost + 120) { out.push({ type: 'spellUp', spell }); break; }
+          }
+        }
       }
       return out;
     },

@@ -32,15 +32,24 @@
   #clock.sd { background: #B3261E; }
   #hint { position: absolute; top: calc(var(--u) * 9); left: 50%; transform: translateX(-50%); background: rgba(40,25,12,0.82); color: #fff; font-weight: 700; padding: calc(var(--u) * 0.8) calc(var(--u) * 2); border-radius: calc(var(--u) * 3); white-space: nowrap; pointer-events: none; font-size: calc(var(--u) * 2.1); }
   #spells { position: absolute; left: calc(var(--u) * 1.2); top: calc(var(--u) * 9); display: flex; flex-direction: column; gap: calc(var(--u) * 1); }
+  .spellrow { display: flex; align-items: center; gap: calc(var(--u) * 0.6); }
   .spell { position: relative; width: calc(var(--u) * 9); height: calc(var(--u) * 9); border-radius: calc(var(--u) * 1.6); border: calc(var(--u) * 0.45) solid var(--ink); background: var(--wood); box-shadow: 0 calc(var(--u) * 0.5) 0 var(--wood-d); cursor: pointer; padding: 0; font: inherit; color: #fff; overflow: hidden; }
-  .spell .glyph { position: absolute; inset: 14% 14% 30% 14%; border-radius: 50%; }
-  .spell.ulka .glyph { background: radial-gradient(circle at 60% 60%, #FFD23F 0 28%, #F2552C 30% 62%, transparent 64%), linear-gradient(45deg, transparent 40%, #FFB05A 42% 58%, transparent 60%); }
-  .spell.amrit .glyph { background: radial-gradient(circle, #EFFFF2 0 22%, #3FB86B 24% 62%, transparent 64%); }
+  .spell .glyph { position: absolute; inset: 12% 14% 32% 14%; border-radius: 50%; }
+  .spell.ulka .glyph { background: radial-gradient(circle at 42% 58%, #FFF3B0 0 14%, #FFD23F 15% 32%, #F2552C 34% 58%, transparent 60%), linear-gradient(-45deg, transparent 36%, #FFB05A 40% 60%, transparent 64%); }
+  .spell.amrit .glyph { background: linear-gradient(#EFFFF2, #EFFFF2) center / 22% 64% no-repeat, linear-gradient(#EFFFF2, #EFFFF2) center / 64% 22% no-repeat, radial-gradient(circle, #5FE08A 0 44%, #3FB86B 46% 64%, transparent 66%); }
   .spell.hima .glyph { background: conic-gradient(#fff 0 8%, #6CC8F2 8% 17%, #fff 17% 25%, #6CC8F2 25% 33%, #fff 33% 42%, #6CC8F2 42% 50%, #fff 50% 58%, #6CC8F2 58% 67%, #fff 67% 75%, #6CC8F2 75% 83%, #fff 83% 92%, #6CC8F2 92%); -webkit-mask: radial-gradient(circle, #000 60%, transparent 62%); mask: radial-gradient(circle, #000 60%, transparent 62%); }
-  .spell .nm { position: absolute; left: 0; right: 0; bottom: 4%; text-align: center; font-size: calc(var(--u) * 1.7); font-weight: 800; text-shadow: 0 1px 0 var(--ink); }
-  .spell .cd { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 800; font-size: calc(var(--u) * 3.4); text-shadow: 0 2px 0 var(--ink); }
-  .spell:disabled { cursor: default; } .spell:disabled .glyph, .spell:disabled .nm { opacity: 0.3; }
-  .spell.armed { outline: calc(var(--u) * 0.6) solid var(--gold); }
+  .spell .veil { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: rgba(30,18,8,0.72); }
+  .spell .nm { position: absolute; left: 0; right: 0; bottom: 3%; text-align: center; font-size: calc(var(--u) * 1.7); font-weight: 800; text-shadow: 0 1px 0 var(--ink); }
+  .spell .lv { position: absolute; top: 2%; right: 6%; font-size: calc(var(--u) * 1.4); color: var(--gold); text-shadow: 0 1px 0 var(--ink); letter-spacing: -0.05em; }
+  .spell .cd { position: absolute; inset: 0 0 18% 0; display: grid; place-items: center; font-weight: 800; font-size: calc(var(--u) * 3.6); text-shadow: 0 2px 0 var(--ink); }
+  .spell:disabled { cursor: default; }
+  .spell.armed { outline: calc(var(--u) * 0.6) solid var(--gold); animation: armed 0.7s ease-in-out infinite alternate; }
+  .spell.ready { animation: ready 0.5s ease-out; }
+  @keyframes armed { to { transform: scale(1.06); } }
+  @keyframes ready { 0% { transform: scale(1.25); filter: brightness(2); } 100% { transform: scale(1); filter: none; } }
+  .up { height: calc(var(--u) * 4.6); padding: 0 calc(var(--u) * 0.9); border-radius: calc(var(--u) * 2.4); border: calc(var(--u) * 0.4) solid var(--ink); background: #4FAE5E; color: #fff; font: inherit; font-weight: 800; font-size: calc(var(--u) * 1.7); cursor: pointer; box-shadow: 0 calc(var(--u) * 0.4) 0 #2F7A3C; text-shadow: 0 1px 0 var(--ink); white-space: nowrap; }
+  .up b { color: var(--gold); margin-left: 0.25em; }
+  .up:disabled { background: #6E6A70; box-shadow: 0 calc(var(--u) * 0.4) 0 #4A474D; cursor: default; opacity: 0.85; }
   #bl { position: absolute; left: calc(var(--u) * 1.2); bottom: calc(var(--u) * 1.2); display: flex; align-items: flex-end; gap: calc(var(--u) * 1); }
   #minibox { position: absolute; right: calc(var(--u) * 1.2); top: calc(var(--u) * 9); border: calc(var(--u) * 0.45) solid var(--ink); border-radius: calc(var(--u) * 1); overflow: hidden; background: var(--wood); line-height: 0; box-shadow: 0 calc(var(--u) * 0.5) 0 rgba(0,0,0,0.3); }
   #mini { width: calc(var(--u) * 9.5); height: calc(var(--u) * 17.9); cursor: pointer; touch-action: none; }
@@ -112,7 +121,7 @@
       <div class="how">
         Your fort is at the <b>bottom</b>. Tap an empty <b>plot</b> to build. Each building keeps sending its soldiers up the road on its own.<br>
         <b>Soldiers</b> hold the line · <b>Archers</b> shoot from behind · <b>Cavalry</b> ride down archers and sages · <b>Sages</b> blast groups and elephants · <b>Elephants</b> break gates · a <b>Mine</b> brings more gold.<br>
-        Tap a building to <b>upgrade</b> or sell it. Spells are on the left: tap one, then tap the road. Drag or scroll to move around the map.
+        Tap a building to <b>upgrade</b> or sell it. Spells are on the left: tap one, then tap the road. The green ▲ beside a spell upgrades it. Drag or scroll to move around the map.
       </div>
     </div>
   </div>

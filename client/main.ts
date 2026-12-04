@@ -7,7 +7,7 @@
 
 import { RULES, SPELLS, SPELL_ORDER, SpellType } from '../sim/data';
 import { Bot, Difficulty, createBot } from '../sim/bot';
-import { GameEvent, GameState, Input, PlayerId, createGame, incomeOf, step, suddenDeath } from '../sim/sim';
+import { GameEvent, GameState, Input, PlayerId, createGame, incomeOf, spellCooldown, spellUpCost, step, suddenDeath } from '../sim/sim';
 import { PLOT_R, WALL_Y, WORLD_H, WORLD_W, nearestRoad, plotPos } from './map';
 import { Renderer, Ring } from './render';
 
@@ -57,6 +57,7 @@ let speed = 1;
 let last = performance.now();
 let everBuilt = false;
 let resultShown = false;
+let endedAt = -1;   // when the match ended, so the camera can show the fallen gate before the result card
 const stats = { built: 0, trained: 0, destroyed: 0, lost: 0 };
 
 // ---------- sizing
@@ -79,15 +80,16 @@ function eventToMap(e: { clientX: number; clientY: number }): { x: number; y: nu
 
 // ---------- spells
 
-const spellBtns = new Map<SpellType, { el: HTMLButtonElement; cd: HTMLElement }>();
+const spellBtns = new Map<SpellType, { el: HTMLButtonElement; cd: HTMLElement; veil: HTMLElement; lv: HTMLElement; up: HTMLButtonElement; cost: HTMLElement }>();
 SPELL_ORDER.forEach((sp, i) => {
-  const el = document.createElement('button');
-  el.className = `spell ${sp}`;
-  el.title = `${SPELLS[sp].name}: ${SPELLS[sp].role} (key ${i + 1})`;
-  el.innerHTML = `<span class="glyph"></span><span class="nm">${SPELLS[sp].name}</span><span class="cd"></span>`;
+  const row = document.createElement('div');
+  row.className = 'spellrow';
+  row.innerHTML = `<button class="spell ${sp}" title="${SPELLS[sp].name}: ${SPELLS[sp].role} (key ${i + 1})"><span class="glyph"></span><span class="veil"></span><span class="nm">${SPELLS[sp].name}</span><span class="lv"></span><span class="cd"></span></button><button class="up" title="Upgrade ${SPELLS[sp].name}">▲<b></b></button>`;
+  const el = row.querySelector('.spell') as HTMLButtonElement, up = row.querySelector('.up') as HTMLButtonElement;
   el.addEventListener('click', () => { armed === sp ? disarm() : arm(sp); });
-  $('spells').appendChild(el);
-  spellBtns.set(sp, { el, cd: el.querySelector('.cd') as HTMLElement });
+  up.addEventListener('click', () => { driver?.send({ type: 'spellUp', spell: sp }); });
+  $('spells').appendChild(row);
+  spellBtns.set(sp, { el, up, cd: el.querySelector('.cd') as HTMLElement, veil: el.querySelector('.veil') as HTMLElement, lv: el.querySelector('.lv') as HTMLElement, cost: up.querySelector('b') as HTMLElement });
 });
 
 function arm(sp: SpellType): void {
@@ -184,7 +186,7 @@ function start(): void {
   renderer.reset(); resize();
   disarm(); ring = null;
   paused = false; speed = 1; $('speed').textContent = '▶▶'; $('speed').classList.remove('on');
-  everBuilt = false; resultShown = false;
+  everBuilt = false; resultShown = false; endedAt = -1;
   stats.built = stats.trained = stats.destroyed = stats.lost = 0;
   hint('Tap a glowing plot inside your fort to build');
   show(null);
@@ -249,9 +251,18 @@ function updateHud(s: GameState, me: PlayerId): void {
   $('clock').classList.toggle('sd', suddenDeath(s));
   for (const [sp, b] of spellBtns) {
     const cd = pl.spellCd[sp];
+    const wasCooling = b.el.disabled;
     b.el.disabled = cd > 0;
     b.cd.textContent = cd > 0 ? String(Math.ceil(cd)) : '';
+    // The dark veil drains downward as the spell recharges.
+    b.veil.style.height = `${Math.min(100, (cd / spellCooldown(s, me, sp)) * 100)}%`;
+    if (wasCooling && cd <= 0) { b.el.classList.remove('ready'); void b.el.offsetWidth; b.el.classList.add('ready'); }
     b.el.classList.toggle('armed', armed === sp);
+    b.lv.textContent = '★'.repeat(pl.spellLevel[sp]);
+    const cost = spellUpCost(s, me, sp);
+    b.up.hidden = cost === null;
+    b.up.disabled = cost === null || pl.gold < cost;
+    b.cost.textContent = cost === null ? '' : String(cost);
   }
   if (everBuilt && !armed && $('hint').textContent?.startsWith('Tap a glowing')) hint('');
   if (suddenDeath(s) && !armed && !$('hint').textContent) hint('Pralay! Both gates are crumbling');
@@ -268,7 +279,13 @@ function frame(now: number): void {
     renderer.draw(d.state, alpha, paused ? 0 : dt, d.me, ring, armed ? { spell: armed, x: aim.x, y: aim.y } : null, !everBuilt);
     if (!$('minibox').hidden) renderer.drawMinimap(miniCtx, mini.width, mini.height, d.state);
     updateHud(d.state, d.me);
-    if (d.state.winner !== null && !resultShown) showResult(d.state, d.me);
+    if (d.state.winner !== null && !resultShown) {
+      // Hold on the falling gate for a moment before the result card.
+      if (endedAt < 0) { endedAt = now; ring = null; disarm(); hint(''); }
+      const loser = d.state.winner === 'draw' ? d.me : ((1 - (d.state.winner as number)) as PlayerId);
+      renderer.glideTo(WALL_Y[loser], dt);
+      if (now - endedAt > 1900) showResult(d.state, d.me);
+    }
   } else {
     renderer.camY += dt * 18 * idleDir;
     if (renderer.camY <= 0 || renderer.camY >= WORLD_H - renderer.viewH) idleDir = -idleDir;

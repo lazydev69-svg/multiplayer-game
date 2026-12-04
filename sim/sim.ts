@@ -12,7 +12,8 @@ export type Input =
   | { type: 'build'; plot: number; building: BuildingType }
   | { type: 'upgrade'; plot: number }
   | { type: 'sell'; plot: number }
-  | { type: 'spell'; spell: SpellType; x: number };
+  | { type: 'spell'; spell: SpellType; x: number }
+  | { type: 'spellUp'; spell: SpellType };
 
 export interface Building {
   type: BuildingType;
@@ -39,6 +40,7 @@ export interface Player {
   gateHp: number;
   plots: (Building | null)[];
   spellCd: Record<SpellType, number>;
+  spellLevel: Record<SpellType, number>;   // 1..3
   gateCd: number;
 }
 
@@ -50,7 +52,10 @@ export type GameEvent =
   | { type: 'death'; id: number; x: number; owner: PlayerId; unit: UnitType }
   | { type: 'spawn'; id: number; owner: PlayerId; plot: number }
   | { type: 'built'; owner: PlayerId; plot: number }
-  | { type: 'spell'; spell: SpellType; x: number; owner: PlayerId }
+  | { type: 'spell'; spell: SpellType; x: number; owner: PlayerId; level: number }
+  | { type: 'hurt'; id: number; amount: number; bySpell: boolean }
+  | { type: 'upgraded'; owner: PlayerId; plot: number }
+  | { type: 'spellUp'; owner: PlayerId; spell: SpellType }
   | { type: 'rejected'; owner: PlayerId; reason: string };
 
 export interface GameState {
@@ -74,6 +79,7 @@ function newPlayer(): Player {
     gateHp: RULES.gateHp,
     plots: Array.from({ length: RULES.plots }, () => null),
     spellCd: { ulka: RULES.spellFirstReady, amrit: RULES.spellFirstReady, hima: RULES.spellFirstReady },
+    spellLevel: { ulka: 1, amrit: 1, hima: 1 },
     gateCd: 0,
   };
 }
@@ -105,6 +111,15 @@ export function upgradeCost(b: Building): number | null {
   return b.level - 1 < costs.length ? costs[b.level - 1] : null;
 }
 
+export function spellUpCost(s: GameState, p: PlayerId, spell: SpellType): number | null {
+  const level = s.players[p].spellLevel[spell];
+  return level - 1 < RULES.spellUpCosts.length ? RULES.spellUpCosts[level - 1] : null;
+}
+
+export function spellCooldown(s: GameState, p: PlayerId, spell: SpellType): number {
+  return SPELLS[spell].cooldown * RULES.spellCdFactor[s.players[p].spellLevel[spell] - 1];
+}
+
 export function sellValue(b: Building): number {
   return Math.floor(b.spent * RULES.sellRefund);
 }
@@ -124,6 +139,13 @@ export function whyNot(s: GameState, p: PlayerId, input: Input): string | null {
     if (!SPELLS[input.spell]) return 'unknown spell';
     if (pl.spellCd[input.spell] > 0) return 'on cooldown';
     if (!(input.x >= 0 && input.x <= RULES.roadLength)) return 'bad target';
+    return null;
+  }
+  if (input.type === 'spellUp') {
+    if (!SPELLS[input.spell]) return 'unknown spell';
+    const cost = spellUpCost(s, p, input.spell);
+    if (cost === null) return 'max level';
+    if (pl.gold < cost) return 'not enough gold';
     return null;
   }
   if (!Number.isInteger(input.plot) || input.plot < 0 || input.plot >= RULES.plots) return 'bad plot';
@@ -161,29 +183,38 @@ function applyInput(s: GameState, p: PlayerId, input: Input, events: GameEvent[]
     pl.gold -= cost;
     b.spent += cost;
     b.level++;
+    events.push({ type: 'upgraded', owner: p, plot: input.plot });
+  } else if (input.type === 'spellUp') {
+    pl.gold -= spellUpCost(s, p, input.spell)!;
+    pl.spellLevel[input.spell]++;
+    events.push({ type: 'spellUp', owner: p, spell: input.spell });
   } else if (input.type === 'sell') {
     pl.gold += sellValue(pl.plots[input.plot]!);
     pl.plots[input.plot] = null;
   } else {
     const def = SPELLS[input.spell];
-    pl.spellCd[input.spell] = def.cooldown;
+    const level = pl.spellLevel[input.spell];
+    const power = RULES.spellPower[level - 1];
+    pl.spellCd[input.spell] = spellCooldown(s, p, input.spell);
     const enemy = (1 - p) as PlayerId;
     for (const u of s.units) {
       if (Math.abs(u.x - input.x) > def.radius + EPS) continue;
       if (u.owner === enemy) {
-        if (def.damage > 0) damageUnit(s, u, def.damage, p, true);
-        if (def.slowFor > 0) u.slowLeft = Math.max(u.slowLeft, def.slowFor);
+        if (def.damage > 0) damageUnit(s, u, def.damage * power, p, events, true);
+        if (def.slowFor > 0) u.slowLeft = Math.max(u.slowLeft, def.slowFor * power);
       } else if (def.heal > 0) {
-        u.hp = Math.min(u.maxHp, u.hp + def.heal);
+        u.hp = Math.min(u.maxHp, u.hp + def.heal * power);
       }
     }
-    events.push({ type: 'spell', spell: input.spell, x: input.x, owner: p });
+    events.push({ type: 'spell', spell: input.spell, x: input.x, owner: p, level });
   }
 }
 
-function damageUnit(s: GameState, target: Unit, raw: number, attacker: PlayerId, ignoreArmour = false): void {
+function damageUnit(s: GameState, target: Unit, raw: number, attacker: PlayerId, events: GameEvent[], bySpell = false): void {
   if (target.hp <= 0) return;
-  target.hp -= ignoreArmour ? raw : Math.max(1, raw - UNITS[target.type].armour);
+  const dealt = bySpell ? raw : Math.max(1, raw - UNITS[target.type].armour);
+  target.hp -= dealt;
+  events.push({ type: 'hurt', id: target.id, amount: dealt, bySpell });
   if (target.hp <= 0) s.players[attacker].gold += UNITS[target.type].value * RULES.bounty;
 }
 
@@ -220,7 +251,8 @@ export function step(s: GameState, inputs: [Input[], Input[]]): GameEvent[] {
   for (const p of [0, 1] as PlayerId[]) {
     const pl = s.players[p];
     pl.gold += incomeOf(s, p) * DT;
-    for (const k of Object.keys(pl.spellCd) as SpellType[]) pl.spellCd[k] = Math.max(0, pl.spellCd[k] - DT);
+    const recharge = sd ? RULES.suddenDeathRecharge : 1;
+    for (const k of Object.keys(pl.spellCd) as SpellType[]) pl.spellCd[k] = Math.max(0, pl.spellCd[k] - DT * recharge);
     let pop = popOf(s, p);
     pl.plots.forEach((b, plot) => {
       if (!b) return;
@@ -290,7 +322,7 @@ export function step(s: GameState, inputs: [Input[], Input[]]): GameEvent[] {
     }
   }
   for (const m of moves) m.u.x = snap(m.u.x + m.dx);
-  for (const h of hits) damageUnit(s, h.target, h.raw, h.attacker);
+  for (const h of hits) damageUnit(s, h.target, h.raw, h.attacker, events);
   s.players[0].gateHp -= gateDamage[0];
   s.players[1].gateHp -= gateDamage[1];
 
@@ -308,7 +340,7 @@ export function step(s: GameState, inputs: [Input[], Input[]]): GameEvent[] {
     }
     if (best) {
       pl.gateCd = ga.interval;
-      damageUnit(s, best, ga.damage, p);
+      damageUnit(s, best, ga.damage, p, events);
       events.push({ type: 'gateShot', owner: p, to: best.id });
     }
   }

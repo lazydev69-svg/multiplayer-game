@@ -310,62 +310,110 @@ export function drawBuilding(c: Ctx, type: BuildingType, p: PlayerId, x: number,
 
 // ---------------------------------------------------------------- soldiers
 
-/** Draws a soldier with feet at (0,0), facing right. The caller flips and scales. */
-export function drawSoldier(c: Ctx, type: UnitType, p: PlayerId, walk: number, id: number): void {
+/**
+ * Draws a soldier with feet at (0,0), facing right. The caller flips and scales.
+ * walk: a running clock while moving, 0 while standing.
+ * atk:  0..1 through the current attack swing, or -1 when not attacking.
+ */
+export function drawSoldier(c: Ctx, type: UnitType, p: PlayerId, walk: number, id: number, atk: number): void {
   const t = TEAM[p];
   const leg = walk ? Math.sin(walk * 12 + id) * 4 : 0;
+  const sway = walk ? Math.sin(walk * 12 + id) * 0.06 : Math.sin(walk + id) * 0;
+  // Wind-up (0..0.35), strike (0.35..0.55), recover. `hit` peaks at the strike.
+  const wind = atk >= 0 && atk < 0.35 ? atk / 0.35 : 0;
+  const hit = atk >= 0.35 ? Math.max(0, 1 - (atk - 0.35) / 0.65) : 0;
   c.lineCap = 'round'; c.lineJoin = 'round';
   const body = (fill: string, x: number, y: number, w: number, h: number, r: number) => { rr(c, x, y, w, h, r); c.fillStyle = fill; c.fill(); c.strokeStyle = INK; c.lineWidth = 1.6; c.stroke(); };
   const head = (hx: number, hy: number, hr: number, cap: string) => {
     circle(c, hx, hy, hr); c.fillStyle = SKIN; c.fill(); c.strokeStyle = INK; c.lineWidth = 1.6; c.stroke();
     c.beginPath(); c.arc(hx, hy - 1.5, hr, Math.PI, 0); c.closePath(); c.fillStyle = cap; c.fill(); c.stroke();
+    c.fillStyle = INK; circle(c, hx + hr * 0.45, hy + 0.5, 1); c.fill();
   };
+  const stick = (x0: number, y0: number, x1: number, y1: number, col: string, w: number) => {
+    c.strokeStyle = INK; c.lineWidth = w + 2; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+    c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+  };
+  const legs = (x0: number, x1: number, top: number) => {
+    c.strokeStyle = INK; c.lineWidth = 5.5; c.beginPath(); c.moveTo(x0, top); c.lineTo(x0 - leg, 0); c.moveTo(x1, top); c.lineTo(x1 + leg, 0); c.stroke();
+  };
+
   if (type === 'sainik') {
-    c.strokeStyle = INK; c.lineWidth = 5.5; c.beginPath(); c.moveTo(-3, -14); c.lineTo(-3 - leg, 0); c.moveTo(3, -14); c.lineTo(3 + leg, 0); c.stroke();
+    legs(-3, 3, -14);
+    c.save(); c.translate(0, -14); c.rotate(sway + hit * 0.25 - wind * 0.15); c.translate(0, 14);
     body(t.main, -9, -34, 18, 22, 6); head(0, -40, 7, t.dark);
-    c.strokeStyle = INK; c.lineWidth = 4.5; c.beginPath(); c.moveTo(8, -6); c.lineTo(22, -48); c.stroke();
-    c.strokeStyle = '#8A5A2B'; c.lineWidth = 2.5; c.beginPath(); c.moveTo(8, -6); c.lineTo(22, -48); c.stroke();
-    c.beginPath(); c.moveTo(23, -52); c.lineTo(18, -41); c.lineTo(27, -43); c.closePath(); fillStroke(c, '#E9E4D8', 1.5);
+    // Spear: pulled back on the wind-up, thrust forward on the strike.
+    c.save(); c.translate(-wind * 9 + hit * 16, wind * 2 - hit * 4); c.rotate(hit * 0.55 - wind * 0.1);
+    stick(4, -4, 20, -46, '#8A5A2B', 2.5);
+    c.beginPath(); c.moveTo(22, -52); c.lineTo(16, -41); c.lineTo(25, -42); c.closePath(); fillStroke(c, '#E9E4D8', 1.5);
+    c.restore();
     circle(c, 9, -24, 9); fillStroke(c, t.light, 1.6); c.fillStyle = t.dark; circle(c, 9, -24, 3); c.fill();
+    c.restore();
   } else if (type === 'dhanvi') {
-    c.strokeStyle = INK; c.lineWidth = 5.5; c.beginPath(); c.moveTo(-3, -14); c.lineTo(-3 - leg, 0); c.moveTo(3, -14); c.lineTo(3 + leg, 0); c.stroke();
+    legs(-3, 3, -14);
+    c.save(); c.translate(0, -14); c.rotate(sway - wind * 0.12); c.translate(0, 14);
     body(t.light, -8, -34, 16, 22, 6); c.fillStyle = t.main; c.fillRect(-7, -23, 14, 5);
     head(0, -40, 7, t.main);
+    // Bow: the string is drawn back on the wind-up and snaps forward on release.
+    const pull = wind * 9 - hit * 2;
     c.strokeStyle = INK; c.lineWidth = 4.5; c.beginPath(); c.arc(8, -26, 17, -1.3, 1.3); c.stroke();
     c.strokeStyle = '#8A5A2B'; c.lineWidth = 2.5; c.beginPath(); c.arc(8, -26, 17, -1.3, 1.3); c.stroke();
-    c.strokeStyle = '#F5EFE0'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(12.5, -42.4); c.lineTo(12.5, -9.6); c.stroke();
+    c.strokeStyle = '#F5EFE0'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(12.5, -42.4); c.lineTo(12.5 - pull, -26); c.lineTo(12.5, -9.6); c.stroke();
+    if (wind > 0) { stick(12.5 - pull, -26, 30 - pull, -26, '#6B4A2B', 1.4); c.fillStyle = '#E9E4D8'; c.beginPath(); c.moveTo(34 - pull, -26); c.lineTo(29 - pull, -29); c.lineTo(29 - pull, -23); c.closePath(); c.fill(); }
+    c.restore();
   } else if (type === 'ashva') {
-    c.strokeStyle = INK; c.lineWidth = 6; c.beginPath(); c.moveTo(-14, -22); c.lineTo(-18 - leg * 1.5, 0); c.moveTo(-6, -22); c.lineTo(-4 + leg * 1.5, 0); c.moveTo(10, -22); c.lineTo(8 - leg * 1.5, 0); c.moveTo(16, -22); c.lineTo(22 + leg * 1.5, 0); c.stroke();
-    c.strokeStyle = '#8A5632'; c.lineWidth = 3.5; c.beginPath(); c.moveTo(-14, -22); c.lineTo(-18 - leg * 1.5, 0); c.moveTo(-6, -22); c.lineTo(-4 + leg * 1.5, 0); c.moveTo(10, -22); c.lineTo(8 - leg * 1.5, 0); c.moveTo(16, -22); c.lineTo(22 + leg * 1.5, 0); c.stroke();
+    const gallop = walk ? Math.sin(walk * 14 + id) : 0;
+    c.save(); c.rotate(gallop * 0.05 - hit * 0.06);
+    const hl = (x0: number, x1: number) => { c.strokeStyle = INK; c.lineWidth = 6; c.beginPath(); c.moveTo(x0, -22); c.lineTo(x1, 0); c.stroke(); c.strokeStyle = '#8A5632'; c.lineWidth = 3.5; c.beginPath(); c.moveTo(x0, -22); c.lineTo(x1, 0); c.stroke(); };
+    hl(-14, -18 - gallop * 7); hl(-6, -4 + gallop * 7); hl(10, 8 - gallop * 7); hl(16, 22 + gallop * 7);
     ell(c, 0, -28, 24, 12); fillStroke(c, '#A66B3E', 1.6);
     c.beginPath(); c.moveTo(14, -34); c.lineTo(28, -56); c.lineTo(38, -50); c.lineTo(34, -42); c.lineTo(22, -24); c.closePath(); fillStroke(c, '#A66B3E', 1.6);
-    c.strokeStyle = '#4A2C16'; c.lineWidth = 4; c.beginPath(); c.moveTo(16, -40); c.lineTo(26, -56); c.moveTo(-23, -30); c.quadraticCurveTo(-34, -26, -32, -12); c.stroke();
+    c.fillStyle = INK; circle(c, 31, -50, 1.2); c.fill();
+    c.strokeStyle = '#4A2C16'; c.lineWidth = 4; c.beginPath(); c.moveTo(16, -40); c.lineTo(26, -56); c.moveTo(-23, -30); c.quadraticCurveTo(-34 - gallop * 3, -26, -32 - gallop * 4, -12); c.stroke();
     body(t.main, -11, -41, 18, 12, 3); body(t.main, -8, -59, 14, 21, 5); head(-1, -64, 6, t.dark);
-    c.strokeStyle = INK; c.lineWidth = 4.5; c.beginPath(); c.moveTo(6, -50); c.quadraticCurveTo(22, -62, 24, -74); c.stroke();
-    c.strokeStyle = '#E9E4D8'; c.lineWidth = 2.5; c.beginPath(); c.moveTo(6, -50); c.quadraticCurveTo(22, -62, 24, -74); c.stroke();
+    // Sword: raised on the wind-up, slashed down and forward on the strike.
+    c.save(); c.translate(5, -50); c.rotate(-0.95 - wind * 0.9 + hit * 2.1);
+    stick(0, 0, 26, 0, '#E9E4D8', 2.5); stick(3, -4, 3, 4, '#E0A22A', 2);
+    if (hit > 0.3) { c.strokeStyle = `rgba(255,255,255,${hit * 0.8})`; c.lineWidth = 3; c.beginPath(); c.arc(0, 0, 27, -1.2, 0); c.stroke(); }
+    c.restore();
+    c.restore();
   } else if (type === 'tapasvi') {
-    c.fillStyle = 'rgba(255,226,122,0.4)'; circle(c, 0, -46, 14); c.fill();
-    c.beginPath(); c.moveTo(-12, 0); c.lineTo(-7, -36); c.lineTo(7, -36); c.lineTo(12, 0); c.closePath(); fillStroke(c, t.main, 1.6);
+    const cast = wind + hit;
+    c.fillStyle = `rgba(255,226,122,${0.35 + cast * 0.4})`; circle(c, 0, -46, 14 + cast * 5); c.fill();
+    c.save(); c.translate(0, walk ? Math.sin(walk * 6 + id) * 1.5 : 0);
+    c.beginPath(); c.moveTo(-12 - leg * 0.4, 0); c.lineTo(-7, -36); c.lineTo(7, -36); c.lineTo(12 + leg * 0.4, 0); c.closePath(); fillStroke(c, t.main, 1.6);
     c.fillStyle = t.light; c.beginPath(); c.moveTo(-6, -35); c.lineTo(6, -35); c.lineTo(-4, -12); c.closePath(); c.fill();
     circle(c, 0, -42, 7); c.fillStyle = SKIN; c.fill(); c.strokeStyle = INK; c.lineWidth = 1.6; c.stroke();
+    c.fillStyle = INK; circle(c, 3.2, -42.5, 1); c.fill();
     c.fillStyle = '#F4F4F4'; c.beginPath(); c.moveTo(-5.5, -40); c.lineTo(5.5, -40); c.lineTo(0, -26); c.closePath(); c.fill(); c.stroke();
     circle(c, 0, -50, 4); fillStroke(c, '#5B4636', 1.4);
-    c.strokeStyle = INK; c.lineWidth = 4.5; c.beginPath(); c.moveTo(14, 0); c.lineTo(14, -52); c.stroke();
-    c.strokeStyle = '#8A5A2B'; c.lineWidth = 2.5; c.beginPath(); c.moveTo(14, 0); c.lineTo(14, -52); c.stroke();
-    circle(c, 14, -57, 5.5); fillStroke(c, '#FFE27A', 1.5);
+    // Staff: lifted and thrust forward as the spell goes off.
+    c.save(); c.translate(wind * 2 + hit * 7, -wind * 8); c.rotate(hit * 0.35);
+    stick(14, 0, 14, -52, '#8A5A2B', 2.5);
+    c.fillStyle = `rgba(255,226,122,${cast * 0.6})`; circle(c, 14, -57, 6 + cast * 9); c.fill();
+    circle(c, 14, -57, 5.5 + cast * 2.5); fillStroke(c, cast > 0.5 ? '#FFFFFF' : '#FFE27A', 1.5);
+    c.restore();
+    c.restore();
   } else {
-    for (const [lx, sw] of [[-26, -0.5], [-8, 0.5], [10, -0.5]] as [number, number][]) { rr(c, lx, -24, 11, 24 + leg * sw, 3); fillStroke(c, '#8F8A8C', 1.6); }
+    const lift = walk ? Math.sin(walk * 7 + id) : 0;
+    for (const [lx, sw] of [[-26, -1], [-8, 1], [10, -1]] as [number, number][]) { rr(c, lx + lift * sw * 2, -24, 11, 24, 3); fillStroke(c, '#8F8A8C', 1.6); }
+    c.save(); c.translate(0, Math.abs(lift) * -1.5);
     rr(c, -34, -60, 62, 42, 18); fillStroke(c, '#ACA7A9', 1.6);
-    circle(c, 30, -48, 18); fillStroke(c, '#ACA7A9', 1.6);
-    c.strokeStyle = INK; c.lineWidth = 12; c.beginPath(); c.moveTo(42, -42); c.quadraticCurveTo(52, -24, 44, -10); c.stroke();
-    c.strokeStyle = '#ACA7A9'; c.lineWidth = 9; c.beginPath(); c.moveTo(42, -42); c.quadraticCurveTo(52, -24, 44, -10); c.stroke();
-    c.strokeStyle = INK; c.lineWidth = 6; c.beginPath(); c.moveTo(38, -36); c.quadraticCurveTo(50, -32, 56, -40); c.stroke();
-    c.strokeStyle = '#FFF8E7'; c.lineWidth = 3.5; c.beginPath(); c.moveTo(38, -36); c.quadraticCurveTo(50, -32, 56, -40); c.stroke();
-    c.beginPath(); c.ellipse(20, -52, 9, 13, 0.3, 0, Math.PI * 2); fillStroke(c, '#8F8A8C', 1.6);
-    c.fillStyle = INK; circle(c, 36, -52, 2.2); c.fill();
+    c.strokeStyle = INK; c.lineWidth = 2.5; c.beginPath(); c.moveTo(-33, -46); c.quadraticCurveTo(-42, -40, -38 + lift * 3, -30); c.stroke();
     body(t.main, -24, -63, 40, 22, 4); c.fillStyle = t.light; c.fillRect(-23, -45, 38, 3.5);
     body(t.dark, -16, -79, 24, 18, 4);
     c.beginPath(); c.moveTo(-18, -79); c.lineTo(-4, -91); c.lineTo(10, -79); c.closePath(); fillStroke(c, t.light, 1.6);
+    // Head: rears back on the wind-up, rams forward with the tusks on the strike.
+    c.save(); c.translate(-wind * 6 + hit * 12, -wind * 5 + hit * 3); c.rotate(-wind * 0.2 + hit * 0.15);
+    circle(c, 30, -48, 18); fillStroke(c, '#ACA7A9', 1.6);
+    const tr = wind * 16 - hit * 4;
+    c.strokeStyle = INK; c.lineWidth = 12; c.beginPath(); c.moveTo(42, -42); c.quadraticCurveTo(54, -26 - tr, 46 + tr * 0.4, -10 - tr * 1.6); c.stroke();
+    c.strokeStyle = '#ACA7A9'; c.lineWidth = 9; c.beginPath(); c.moveTo(42, -42); c.quadraticCurveTo(54, -26 - tr, 46 + tr * 0.4, -10 - tr * 1.6); c.stroke();
+    c.strokeStyle = INK; c.lineWidth = 6; c.beginPath(); c.moveTo(38, -36); c.quadraticCurveTo(50, -32, 58, -41); c.stroke();
+    c.strokeStyle = '#FFF8E7'; c.lineWidth = 3.5; c.beginPath(); c.moveTo(38, -36); c.quadraticCurveTo(50, -32, 58, -41); c.stroke();
+    c.beginPath(); c.ellipse(20, -52, 9, 13, 0.3 + (walk ? Math.sin(walk * 5) * 0.15 : 0), 0, Math.PI * 2); fillStroke(c, '#8F8A8C', 1.6);
+    c.fillStyle = INK; circle(c, 36, -52, 2.2); c.fill();
+    c.restore();
+    c.restore();
   }
 }
 
