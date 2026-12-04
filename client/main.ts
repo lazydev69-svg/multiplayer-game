@@ -151,7 +151,7 @@ function tap(p: { x: number; y: number }): void {
   for (let i = 0; i < RULES.plots; i++) {
     const q = plotPos(me, i);
     const built = s.players[me].plots[i] !== null;
-    const hit = built ? Math.abs(p.x - q.x) < 50 && p.y > q.y - 90 && p.y < q.y + 26 : Math.hypot(p.x - q.x, (p.y - q.y) / 0.7) < PLOT_R + 8;
+    const hit = built ? Math.abs(p.x - q.x) < 44 && p.y > q.y - 78 && p.y < q.y + 24 : Math.hypot(p.x - q.x, (p.y - q.y) / 0.7) < PLOT_R + 8;
     if (hit) { ring = renderer.ringFor(s, me, i); return; }
   }
 }

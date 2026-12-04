@@ -77,4 +77,4 @@ export function plotPos(p: PlayerId, plot: number): Pt {
   return p === 0 ? { x, y } : { x: WORLD_W - x, y: WORLD_H - y };
 }
 
-export const PLOT_R = 46;
+export const PLOT_R = 38;

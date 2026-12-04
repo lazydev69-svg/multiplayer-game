@@ -24,6 +24,7 @@ const SPELL_COLOR: Record<SpellType, string> = { ulka: '#F2552C', amrit: '#3FB86
 const RING_R = 82;
 const ITEM_R = 27;
 const SHORT: Record<BuildingType, string> = { barracks: 'Soldier', archery: 'Archer', stable: 'Cavalry', ashram: 'Sage', gajshala: 'Elephant', mine: 'Mine' };
+const UNIT_K = 0.5;          // soldiers are drawn at half their design size
 const ATTACK_ANIM = 0.42;   // seconds a strike animation lasts
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
@@ -97,7 +98,7 @@ export class Renderer {
 
   private unitPos(u: { id: number; owner: PlayerId }, x: number): { x: number; y: number; flip: number } {
     const p = roadPoint(x);
-    const side = ((u.id * 37) % 5 - 2) * 7;
+    const side = ((u.id * 37) % 5 - 2) * 6;
     const fx = p.tx * dirOf(u.owner);
     return { x: p.x - p.ty * side, y: p.y + p.tx * side, flip: Math.abs(fx) > 0.25 ? Math.sign(fx) : (u.owner === 0 ? 1 : -1) };
   }
@@ -126,7 +127,7 @@ export class Renderer {
       } else if (e.type === 'hurt') {
         this.hurtAt.set(e.id, this.clock);
         const a = at(e.id);
-        if (a && (e.bySpell || e.amount >= 30)) this.floaters.push({ x: a.x + rand(-8, 8), y: a.y - SOLDIER_H[a.u.type] * 0.62 - 6, t: 0, text: String(Math.round(e.amount)), color: e.bySpell ? '#FFB05A' : '#FFFFFF', size: e.bySpell ? 15 : 12 });
+        if (a && (e.bySpell || e.amount >= 30)) this.floaters.push({ x: a.x + rand(-8, 8), y: a.y - SOLDIER_H[a.u.type] * UNIT_K - 6, t: 0, text: String(Math.round(e.amount)), color: e.bySpell ? '#FFB05A' : '#FFFFFF', size: e.bySpell ? 15 : 12 });
       } else if (e.type === 'gateHit') {
         this.attackAt.set(e.from, this.clock);
         const victim = (1 - e.owner) as PlayerId;
@@ -426,8 +427,8 @@ export class Renderer {
     if (b.buildLeft > 0) frac = rise;
     else if (def.unit) { frac = 1 - b.spawnLeft / (def.spawnEvery * RULES.levelSpawnFactor[b.level - 1]); color = TEAM[p].light; }
     if (frac >= 0) {
-      c.fillStyle = 'rgba(40,25,12,0.7)'; rr(c, o.x - 24, o.y + 20, 48, 7, 3.5); c.fill();
-      c.fillStyle = color; rr(c, o.x - 23, o.y + 21, Math.max(3, 46 * Math.max(0, Math.min(1, frac))), 5, 2.5); c.fill();
+      c.fillStyle = 'rgba(40,25,12,0.7)'; rr(c, o.x - 20, o.y + 17, 40, 6, 3); c.fill();
+      c.fillStyle = color; rr(c, o.x - 19, o.y + 18, Math.max(3, 38 * Math.max(0, Math.min(1, frac))), 4, 2); c.fill();
     }
   }
 
@@ -439,13 +440,13 @@ export class Renderer {
     const recoil = sinceHurt < 0.16 ? (1 - sinceHurt / 0.16) * 3 : 0;
     const bob = moving ? Math.abs(Math.sin(this.clock * 12 + u.id)) * 2 : 0;
     const breathe = moving ? 1 : 1 + Math.sin(this.clock * 3 + u.id) * 0.015;
-    const k = 0.62 * (1 + (u.level - 1) * 0.07);
+    const k = UNIT_K * (1 + (u.level - 1) * 0.07);
     const w = SOLDIER_W[u.type];
     c.save();
     c.translate(x, y);
-    c.fillStyle = 'rgba(50,30,15,0.28)'; c.beginPath(); c.ellipse(0, 1, w * 0.5, 4.5, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = 'rgba(50,30,15,0.28)'; c.beginPath(); c.ellipse(0, 1, w * 0.42, 3.6, 0, 0, Math.PI * 2); c.fill();
     // Higher-level soldiers stand on a small glowing ring.
-    if (u.level > 1) { c.strokeStyle = u.level === 3 ? 'rgba(255,210,63,0.9)' : 'rgba(255,255,255,0.7)'; c.lineWidth = 2; c.beginPath(); c.ellipse(0, 1, w * 0.62, 6, 0, 0, Math.PI * 2); c.stroke(); }
+    if (u.level > 1) { c.strokeStyle = u.level === 3 ? 'rgba(255,210,63,0.9)' : 'rgba(255,255,255,0.7)'; c.lineWidth = 2; c.beginPath(); c.ellipse(0, 1, w * 0.5, 4.8, 0, 0, Math.PI * 2); c.stroke(); }
     c.save();
     c.scale(flip * k, k * breathe);
     c.translate(-recoil, -bob);
@@ -473,7 +474,7 @@ export class Renderer {
       const fall = Math.min(1, d.t / 0.28), fade = d.t < 0.6 ? 1 : Math.max(0, 1 - (d.t - 0.6) / 0.5);
       c.save();
       c.translate(d.x, d.y); c.globalAlpha = fade;
-      c.scale(d.flip * 0.62, 0.62);
+      c.scale(d.flip * UNIT_K, UNIT_K);
       c.rotate(-fall * 1.45); c.translate(0, -fall * 4);
       drawSoldier(c, d.type, d.owner, 0, 0, -1);
       c.restore();
