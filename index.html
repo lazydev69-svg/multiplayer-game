@@ -59,6 +59,7 @@
   #gold { color: var(--gold); font-weight: 800; font-size: calc(var(--u) * 3.2); font-variant-numeric: tabular-nums; text-shadow: 0 2px 0 var(--ink); min-width: 3ch; }
   #income { color: #fff; opacity: 0.85; font-weight: 700; font-size: calc(var(--u) * 1.8); }
   #hold { position: absolute; left: 50%; bottom: calc(var(--u) * 1.2); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; min-width: calc(var(--u) * 19); padding: calc(var(--u) * 0.7) calc(var(--u) * 2.4); border-radius: calc(var(--u) * 1.6); border: calc(var(--u) * 0.45) solid var(--ink); background: var(--wood); color: #fff; font: inherit; cursor: pointer; box-shadow: 0 calc(var(--u) * 0.5) 0 var(--wood-d); text-shadow: 0 1px 0 var(--ink); }
+  @container (max-aspect-ratio: 4/5) { #hold { bottom: calc(var(--u) * 9); } }
   #hold b { font-size: calc(var(--u) * 2.5); font-weight: 800; letter-spacing: 0.04em; }
   #hold span { font-size: calc(var(--u) * 1.4); opacity: 0.85; font-weight: 700; }
   #hold.on { background: #C9361F; box-shadow: 0 calc(var(--u) * 0.5) 0 #7E1F10; animation: holdpulse 0.6s ease-in-out infinite alternate; }
@@ -133,7 +134,7 @@
         Your fort is at the <b>bottom</b>. Tap an empty <b>plot</b> to build. Each building keeps sending its soldiers up the road on its own.<br>
         <b>Soldiers</b> hold the line · <b>Archers</b> shoot from behind · <b>Cavalry</b> ride down archers and sages · <b>Sages</b> blast groups and elephants · <b>Elephants</b> break gates · a <b>Mine</b> brings more gold.<br>
         Tap a building to <b>upgrade</b> or sell it. Spells are on the left: tap one, then tap the road. The green ▲ beside a spell upgrades it. <b>Vega</b> speeds your soldiers up.<br>
-        Tap a <b>platform on your wall</b> to build a defence tower; its menu shows the road it covers. On maps with two roads, each building's menu has a flag to choose its road.<br>
+        Tap a <b>stone platform</b> (on your wall or out in the field) to build a defence tower; its menu shows the circle it covers. On maps with two roads each plot has a default road, and the flag in its menu changes it. <b>Extra unit</b> in a building's menu buys a soldier on the spot.<br>
         <b>HOLD</b> keeps new soldiers at your gate; press <b>CHARGE!</b> to send them all at once. Drag or scroll to move around the map.
       </div>
     </div>

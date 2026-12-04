@@ -1,22 +1,25 @@
 // The game rules. Pure and deterministic: no graphics, no network, no randomness.
 // The browser runs this for vs-computer matches; the online server will run the same file.
 //
-// A map has one or more lanes. A soldier's position is (lane, x): x = 0 is player 0's gate and
-// x = the lane's length is player 1's gate. How lanes bend or cross on screen is the client's business.
+// Soldiers walk along routes (see maps.ts) but fight in real map positions: melee troops hit
+// what is in front of them on their own level, ranged troops and towers hit anything inside
+// their radius, including from a bridge onto the road below.
 
-import { BUILDINGS, MAPS, RULES, SPELLS, TOWERS, UNITS, BuildingType, MapId, SpellType, TowerType, UnitType } from './data';
+import { BUILDINGS, RULES, SPELLS, TOWERS, UNITS, BuildingType, SpellType, TowerType, UnitType } from './data';
+import { MAPS, MapDef, MapId, Pt, gatePos, onBridge, posOf, slotPos } from './maps';
 
 export type PlayerId = 0 | 1;
 
 export type Input =
-  | { type: 'build'; plot: number; building: BuildingType; lane?: number }
+  | { type: 'build'; plot: number; building: BuildingType; route?: number }
   | { type: 'upgrade'; plot: number }
   | { type: 'sell'; plot: number }
-  | { type: 'lane'; plot: number; lane: number }           // send this building's soldiers down another lane
+  | { type: 'route'; plot: number; route: number }          // send this building's soldiers down another road
+  | { type: 'rush'; plot: number }                          // buy one extra soldier right now
   | { type: 'tower'; slot: number; tower: TowerType }
   | { type: 'towerUp'; slot: number }
   | { type: 'towerSell'; slot: number }
-  | { type: 'spell'; spell: SpellType; lane: number; x: number }
+  | { type: 'spell'; spell: SpellType; x: number; y: number }
   | { type: 'spellUp'; spell: SpellType }
   | { type: 'hold'; on: boolean };
 
@@ -26,7 +29,8 @@ export interface Building {
   spent: number;        // total gold put into it, for the sell refund
   buildLeft: number;    // seconds until construction finishes
   spawnLeft: number;    // seconds until the next soldier
-  lane: number;         // which lane its soldiers march down
+  route: number;        // which road its soldiers march down
+  rushCd: number;       // seconds until "buy extra unit" is available again
 }
 
 export interface Tower { type: TowerType; level: number; spent: number; buildLeft: number; cooldown: number }
@@ -36,8 +40,11 @@ export interface Unit {
   owner: PlayerId;
   type: UnitType;
   level: number;
-  lane: number;
-  x: number;
+  route: number;
+  s: number;            // distance walked along the route from its own gate
+  x: number;            // map position, derived from route and s every tick
+  y: number;
+  up: boolean;          // on a bridge, above the ground
   hp: number;
   maxHp: number;
   cooldown: number;
@@ -62,11 +69,11 @@ export type GameEvent =
   | { type: 'gateHit'; from: number; owner: PlayerId }
   | { type: 'gateShot'; owner: PlayerId; to: number }
   | { type: 'towerShot'; owner: PlayerId; slot: number; to: number; tower: TowerType }
-  | { type: 'death'; id: number; lane: number; x: number; owner: PlayerId; unit: UnitType }
-  | { type: 'spawn'; id: number; owner: PlayerId; plot: number }
+  | { type: 'death'; id: number; route: number; s: number; owner: PlayerId; unit: UnitType }
+  | { type: 'spawn'; id: number; owner: PlayerId; plot: number; rushed: boolean }
   | { type: 'built'; owner: PlayerId; plot: number }
   | { type: 'towerBuilt'; owner: PlayerId; slot: number }
-  | { type: 'spell'; spell: SpellType; lane: number; x: number; owner: PlayerId; level: number }
+  | { type: 'spell'; spell: SpellType; x: number; y: number; owner: PlayerId; level: number }
   | { type: 'hurt'; id: number; amount: number; bySpell: boolean }
   | { type: 'upgraded'; owner: PlayerId; plot: number }
   | { type: 'towerUpgraded'; owner: PlayerId; slot: number }
@@ -75,7 +82,6 @@ export type GameEvent =
 
 export interface GameState {
   map: MapId;
-  lanes: number[];      // length of each lane
   tick: number;
   time: number;
   players: [Player, Player];
@@ -85,18 +91,21 @@ export interface GameState {
 }
 
 const DT = 1 / RULES.tickRate;
-// Distances are compared with a little slack and positions are snapped to a fine grid, so the
-// two sides get exactly the same results despite floating point.
+// Distances are compared with a little slack, so the two mirrored sides get exactly the same
+// results despite floating point.
 const EPS = 1e-6;
 const snap = (x: number) => Math.round(x * 1000) / 1000;
+// Positions snap to a 0.001 grid, so a soldier can stop a hair short of gate range. Count that as arrived.
+const GATE_SLACK = 0.01;
+const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 
-function newPlayer(): Player {
+function newPlayer(map: MapDef): Player {
   const r = RULES.spellFirstReady;
   return {
     gold: RULES.startGold,
     gateHp: RULES.gateHp,
     plots: Array.from({ length: RULES.plots }, () => null),
-    towers: Array.from({ length: RULES.towerSlots }, () => null),
+    towers: map.towerSlots.map(() => null),
     spellCd: { ulka: r, amrit: r, hima: r, vega: r },
     spellLevel: { ulka: 1, amrit: 1, hima: 1, vega: 1 },
     gateCd: 0,
@@ -105,14 +114,12 @@ function newPlayer(): Player {
 }
 
 export function createGame(map: MapId = 'rajpath'): GameState {
-  return { map, lanes: [...MAPS[map].lanes], tick: 0, time: 0, players: [newPlayer(), newPlayer()], units: [], nextId: 1, winner: null };
+  const def = MAPS[map];
+  return { map, tick: 0, time: 0, players: [newPlayer(def), newPlayer(def)], units: [], nextId: 1, winner: null };
 }
 
-export function gateX(s: GameState, p: PlayerId, lane: number): number { return p === 0 ? 0 : s.lanes[lane]; }
-export function dirOf(p: PlayerId): 1 | -1 { return p === 0 ? 1 : -1; }
+export const mapOf = (s: GameState): MapDef => MAPS[s.map];
 export function suddenDeath(s: GameState): boolean { return s.time >= RULES.suddenDeathAt; }
-/** How far a soldier is from a player's gate, along its lane. */
-export function distToGate(s: GameState, u: Unit, p: PlayerId): number { return Math.abs(u.x - gateX(s, p, u.lane)); }
 
 export function popOf(s: GameState, p: PlayerId): number {
   let n = 0;
@@ -136,8 +143,10 @@ export function towerUpgradeCost(t: Tower): number | null {
   const costs = TOWERS[t.type].upgradeCosts;
   return t.level - 1 < costs.length ? costs[t.level - 1] : null;
 }
-export function towerRange(t: Tower, slot: number): number { return TOWERS[t.type].range + RULES.towerSlotReach[slot]; }
-
+/** Price of one soldier right now from this building, or null if it does not train any. */
+export function rushCost(b: Building): number | null {
+  return BUILDINGS[b.type].unit ? Math.round(BUILDINGS[b.type].cost * RULES.rushCostFactor * (1 + (b.level - 1) * 0.25)) : null;
+}
 export function spellUpCost(s: GameState, p: PlayerId, spell: SpellType): number | null {
   const level = s.players[p].spellLevel[spell];
   return level - 1 < RULES.spellUpCosts.length ? RULES.spellUpCosts[level - 1] : null;
@@ -147,14 +156,20 @@ export function spellCooldown(s: GameState, p: PlayerId, spell: SpellType): numb
 }
 export function sellValue(b: { spent: number }): number { return Math.floor(b.spent * RULES.sellRefund); }
 
-/** How far a player's lead soldier has pushed, as a share of its lane (0..1000). */
+/** How far a player's lead soldier has pushed, as a share of its route (0..1000). */
 export function territory(s: GameState, p: PlayerId): number {
   let best = 0;
-  for (const u of s.units) if (u.owner === p) best = Math.max(best, (distToGate(s, u, p) / s.lanes[u.lane]) * 1000);
+  for (const u of s.units) if (u.owner === p) best = Math.max(best, (u.s / mapOf(s).routes[u.route].total) * 1000);
+  return best;
+}
+/** How close the nearest enemy of `p` is to breaking through: 0 = at its own gate, 1 = at p's gate. */
+export function threatTo(s: GameState, p: PlayerId): number {
+  let best = 0;
+  for (const u of s.units) if (u.owner !== p) best = Math.max(best, u.s / mapOf(s).routes[u.route].total);
   return best;
 }
 
-const laneOk = (s: GameState, lane: unknown): lane is number => Number.isInteger(lane) && (lane as number) >= 0 && (lane as number) < s.lanes.length;
+const routeOk = (s: GameState, r: unknown): r is number => Number.isInteger(r) && (r as number) >= 0 && (r as number) < mapOf(s).routes.length;
 
 /** Why an input would be refused right now, or null if it is allowed. */
 export function whyNot(s: GameState, p: PlayerId, input: Input): string | null {
@@ -164,9 +179,7 @@ export function whyNot(s: GameState, p: PlayerId, input: Input): string | null {
   if (input.type === 'spell') {
     if (!SPELLS[input.spell]) return 'unknown spell';
     if (pl.spellCd[input.spell] > 0) return 'on cooldown';
-    if (!laneOk(s, input.lane)) return 'bad lane';
-    if (!(input.x >= 0 && input.x <= s.lanes[input.lane])) return 'bad target';
-    return null;
+    return Number.isFinite(input.x) && Number.isFinite(input.y) ? null : 'bad target';
   }
   if (input.type === 'spellUp') {
     if (!SPELLS[input.spell]) return 'unknown spell';
@@ -175,7 +188,7 @@ export function whyNot(s: GameState, p: PlayerId, input: Input): string | null {
     return pl.gold < cost ? 'not enough gold' : null;
   }
   if (input.type === 'tower' || input.type === 'towerUp' || input.type === 'towerSell') {
-    if (!Number.isInteger(input.slot) || input.slot < 0 || input.slot >= RULES.towerSlots) return 'bad slot';
+    if (!Number.isInteger(input.slot) || input.slot < 0 || input.slot >= pl.towers.length) return 'bad slot';
     const t = pl.towers[input.slot];
     if (input.type === 'tower') {
       if (!TOWERS[input.tower]) return 'unknown tower';
@@ -195,11 +208,19 @@ export function whyNot(s: GameState, p: PlayerId, input: Input): string | null {
     const def = BUILDINGS[input.building];
     if (!def) return 'unknown building';
     if (b) return 'plot taken';
-    if (input.lane !== undefined && !laneOk(s, input.lane)) return 'bad lane';
+    if (input.route !== undefined && !routeOk(s, input.route)) return 'bad route';
     return pl.gold < def.cost ? 'not enough gold' : null;
   }
   if (!b) return 'nothing there';
-  if (input.type === 'lane') return laneOk(s, input.lane) ? null : 'bad lane';
+  if (input.type === 'route') return routeOk(s, input.route) ? null : 'bad route';
+  if (input.type === 'rush') {
+    const cost = rushCost(b);
+    if (cost === null) return 'trains nothing';
+    if (b.buildLeft > 0) return 'still building';
+    if (b.rushCd > 0) return 'not ready';
+    if (popOf(s, p) >= RULES.popCap) return 'army at limit';
+    return pl.gold < cost ? 'not enough gold' : null;
+  }
   if (input.type === 'upgrade') {
     if (b.buildLeft > 0) return 'still building';
     const cost = upgradeCost(b);
@@ -208,6 +229,16 @@ export function whyNot(s: GameState, p: PlayerId, input: Input): string | null {
   }
   if (input.type === 'sell') return null;
   return 'unknown input';
+}
+
+function spawn(s: GameState, p: PlayerId, b: Building, plot: number, rushed: boolean, events: GameEvent[]): void {
+  const type = BUILDINGS[b.type].unit!;
+  const hp = Math.round(UNITS[type].hp * RULES.levelStatFactor[b.level - 1]);
+  const route = b.route < mapOf(s).routes.length ? b.route : 0;
+  const at = posOf(mapOf(s), p, route, 0);
+  const unit: Unit = { id: s.nextId++, owner: p, type, level: b.level, route, s: 0, x: at.x, y: at.y, up: false, hp, maxHp: hp, cooldown: 0, slowLeft: 0, hasteLeft: 0 };
+  s.units.push(unit);
+  events.push({ type: 'spawn', id: unit.id, owner: p, plot, rushed });
 }
 
 function applyInput(s: GameState, p: PlayerId, input: Input, events: GameEvent[]): void {
@@ -219,7 +250,7 @@ function applyInput(s: GameState, p: PlayerId, input: Input, events: GameEvent[]
     case 'build': {
       const def = BUILDINGS[input.building];
       pl.gold -= def.cost;
-      pl.plots[input.plot] = { type: input.building, level: 1, spent: def.cost, buildLeft: def.buildTime, spawnLeft: def.spawnEvery * 0.4, lane: input.lane ?? 0 };
+      pl.plots[input.plot] = { type: input.building, level: 1, spent: def.cost, buildLeft: def.buildTime, spawnLeft: def.spawnEvery * 0.4, route: input.route ?? mapOf(s).plotRoute[input.plot], rushCd: 0 };
       return;
     }
     case 'upgrade': {
@@ -230,7 +261,14 @@ function applyInput(s: GameState, p: PlayerId, input: Input, events: GameEvent[]
       return;
     }
     case 'sell': pl.gold += sellValue(pl.plots[input.plot]!); pl.plots[input.plot] = null; return;
-    case 'lane': pl.plots[input.plot]!.lane = input.lane; return;
+    case 'route': pl.plots[input.plot]!.route = input.route; return;
+    case 'rush': {
+      const b = pl.plots[input.plot]!;
+      pl.gold -= rushCost(b)!;
+      b.rushCd = RULES.rushCooldown;
+      spawn(s, p, b, input.plot, true, events);
+      return;
+    }
     case 'tower': {
       const def = TOWERS[input.tower];
       pl.gold -= def.cost;
@@ -256,7 +294,7 @@ function applyInput(s: GameState, p: PlayerId, input: Input, events: GameEvent[]
       const power = RULES.spellPower[level - 1];
       pl.spellCd[input.spell] = spellCooldown(s, p, input.spell);
       for (const u of s.units) {
-        if (u.lane !== input.lane || Math.abs(u.x - input.x) > def.radius + EPS) continue;
+        if (dist(u, input) > def.radius + EPS) continue;
         if (u.owner !== p) {
           if (def.damage > 0) damageUnit(s, u, def.damage * power, p, events, true);
           if (def.slowFor > 0) u.slowLeft = Math.max(u.slowLeft, def.slowFor * power);
@@ -265,7 +303,7 @@ function applyInput(s: GameState, p: PlayerId, input: Input, events: GameEvent[]
           if (def.hasteFor > 0) u.hasteLeft = Math.max(u.hasteLeft, def.hasteFor * power);
         }
       }
-      events.push({ type: 'spell', spell: input.spell, lane: input.lane, x: input.x, owner: p, level });
+      events.push({ type: 'spell', spell: input.spell, x: input.x, y: input.y, owner: p, level });
       return;
     }
   }
@@ -279,28 +317,37 @@ function damageUnit(s: GameState, target: Unit, raw: number, attacker: PlayerId,
   if (target.hp <= 0) s.players[attacker].gold += UNITS[target.type].value * RULES.bounty;
 }
 
-/** The enemy soldier this soldier wants to fight (same lane only), or null. */
+/**
+ * The enemy this soldier attacks now, or null if it should keep walking.
+ * Ranged: the nearest enemy inside its radius, on any road or level.
+ * Melee: the nearest enemy within reach on its own level (it cannot hit up or down a bridge).
+ * Cavalry: rides past foot troops while an enemy archer or sage is on its road ahead.
+ */
 function pickTarget(s: GameState, u: Unit): Unit | null {
   const def = UNITS[u.type];
-  const dir = dirOf(u.owner);
   let nearest: Unit | null = null, nearestD = Infinity;
-  let prey: Unit | null = null, preyD = Infinity;   // for divers: nearest ranged enemy
+  let prey = false;
   for (const e of s.units) {
-    if (e.owner === u.owner || e.lane !== u.lane || e.hp <= 0) continue;
-    if ((e.x - u.x) * dir < -def.range - EPS) continue;   // ignore enemies well behind us
-    const d = Math.abs(e.x - u.x);
+    if (e.owner === u.owner || e.hp <= 0) continue;
+    const d = dist(u, e);
+    if (def.diver && UNITS[e.type].ranged && d < 260 && e.up === u.up) {
+      if (d <= def.range + EPS) return e;
+      // Is that enemy standing on my road ahead? Walk the same distance along my route and compare.
+      const ahead = posOf(mapOf(s), u.owner, u.route, u.s + d);
+      if (dist(ahead, e) < 46) prey = true;
+    }
+    if (d > def.range + EPS || (!def.ranged && e.up !== u.up)) continue;
     if (d < nearestD - EPS) { nearestD = d; nearest = e; }
-    if (def.diver && UNITS[e.type].ranged && d < preyD - EPS) { preyD = d; prey = e; }
   }
-  return def.diver && prey ? prey : nearest;
+  if (def.diver && prey && nearest && !UNITS[nearest.type].ranged) return null;
+  return nearest;
 }
 
-/** The enemy closest to a player's gate within `range`, on any lane. */
-function nearestToGate(s: GameState, p: PlayerId, range: number): Unit | null {
+function nearestEnemy(s: GameState, p: PlayerId, from: Pt, range: number): Unit | null {
   let best: Unit | null = null, bestD = Infinity;
   for (const e of s.units) {
     if (e.owner === p || e.hp <= 0) continue;
-    const d = distToGate(s, e, p);
+    const d = dist(from, e);
     if (d <= range + EPS && d < bestD - EPS) { bestD = d; best = e; }
   }
   return best;
@@ -310,6 +357,7 @@ function nearestToGate(s: GameState, p: PlayerId, range: number): Unit | null {
 export function step(s: GameState, inputs: [Input[], Input[]]): GameEvent[] {
   const events: GameEvent[] = [];
   if (s.winner !== null) return events;
+  const map = mapOf(s);
 
   // 1. Player commands, alternating who goes first so neither side has a standing edge.
   const first = (s.tick % 2) as PlayerId;
@@ -328,6 +376,7 @@ export function step(s: GameState, inputs: [Input[], Input[]]): GameEvent[] {
     let pop = popOf(s, p);
     pl.plots.forEach((b, plot) => {
       if (!b) return;
+      b.rushCd = Math.max(0, b.rushCd - DT);
       if (b.buildLeft > 0) {
         b.buildLeft -= DT;
         if (b.buildLeft <= 1e-9) { b.buildLeft = 0; events.push({ type: 'built', owner: p, plot }); }
@@ -338,12 +387,8 @@ export function step(s: GameState, inputs: [Input[], Input[]]): GameEvent[] {
       b.spawnLeft = Math.max(0, b.spawnLeft - DT);
       if (b.spawnLeft <= 1e-9 && pop < RULES.popCap) {
         b.spawnLeft = def.spawnEvery * RULES.levelSpawnFactor[b.level - 1];
-        const hp = Math.round(UNITS[def.unit].hp * RULES.levelStatFactor[b.level - 1]);
-        const lane = b.lane < s.lanes.length ? b.lane : 0;
-        const unit: Unit = { id: s.nextId++, owner: p, type: def.unit, level: b.level, lane, x: gateX(s, p, lane), hp, maxHp: hp, cooldown: 0, slowLeft: 0, hasteLeft: 0 };
-        s.units.push(unit);
+        spawn(s, p, b, plot, false, events);
         pop++;
-        events.push({ type: 'spawn', id: unit.id, owner: p, plot });
       }
     });
     pl.towers.forEach((t, slot) => {
@@ -355,12 +400,11 @@ export function step(s: GameState, inputs: [Input[], Input[]]): GameEvent[] {
   // 3. Soldiers act. Everyone decides from the same snapshot, and all damage and movement lands
   //    together afterwards, so two soldiers that kill each other on the same tick both get their
   //    hit. Otherwise whoever sits earlier in the list strikes first and one side is favoured.
-  const moves: { u: Unit; dx: number }[] = [];
+  const moves: { u: Unit; ds: number }[] = [];
   const hits: { target: Unit; raw: number; attacker: PlayerId }[] = [];
   const gateDamage: [number, number] = [0, 0];
   for (const u of s.units) {
     const def = UNITS[u.type];
-    const dir = dirOf(u.owner);
     const enemy = (1 - u.owner) as PlayerId;
     const pace = (u.slowLeft > 0 ? RULES.slowFactor : 1) * (u.hasteLeft > 0 ? RULES.hasteFactor : 1);
     const power = RULES.levelStatFactor[u.level - 1];
@@ -369,53 +413,55 @@ export function step(s: GameState, inputs: [Input[], Input[]]): GameEvent[] {
     u.hasteLeft = Math.max(0, u.hasteLeft - DT);
 
     const target = pickTarget(s, u);
-    const targetD = target ? Math.abs(target.x - u.x) : Infinity;
-    const gateD = (gateX(s, enemy, u.lane) - u.x) * dir;
+    const gateD = map.routes[u.route].total - u.s;
 
-    if (target && targetD <= def.range + EPS) {
+    if (target) {
       if (u.cooldown <= 0) {
         u.cooldown = def.interval;
         events.push({ type: 'attack', from: u.id, to: target.id, ranged: def.ranged, owner: u.owner });
         if (def.splash > 0) {
           for (const e of s.units) {
-            if (e.owner !== u.owner && e.lane === u.lane && Math.abs(e.x - target.x) <= def.splash + EPS) hits.push({ target: e, raw: def.damage * power, attacker: u.owner });
+            if (e.owner !== u.owner && dist(e, target) <= def.splash + EPS) hits.push({ target: e, raw: def.damage * power, attacker: u.owner });
           }
         } else {
           hits.push({ target, raw: def.damage * power, attacker: u.owner });
         }
       }
-    } else if (gateD <= def.range + EPS) {
+    } else if (gateD <= def.range + GATE_SLACK) {
       if (u.cooldown <= 0) {
         u.cooldown = def.interval;
         gateDamage[enemy] += def.damage * power * def.gateMult;
         events.push({ type: 'gateHit', from: u.id, owner: u.owner });
       }
     } else {
-      // Walk, but never past the point where we would start fighting.
-      let dist = def.speed * pace * DT;
-      dist = Math.min(dist, Math.max(0, gateD - def.range));
-      if (target) dist = Math.min(dist, Math.max(0, targetD - def.range));
+      let ds = Math.min(def.speed * pace * DT, Math.max(0, gateD - def.range));
       // Holding: soldiers still inside the rally point wait there instead of marching on.
-      if (s.players[u.owner].hold) {
-        const out = (u.x - gateX(s, u.owner, u.lane)) * dir;
-        if (out <= RULES.rallyX + EPS) dist = Math.min(dist, Math.max(0, RULES.rallyX - out));
-      }
-      moves.push({ u, dx: dist * dir });
+      if (s.players[u.owner].hold && u.s <= RULES.rallyX + EPS) ds = Math.min(ds, Math.max(0, RULES.rallyX - u.s));
+      moves.push({ u, ds });
     }
   }
-  for (const m of moves) m.u.x = snap(m.u.x + m.dx);
+  for (const m of moves) {
+    const u = m.u;
+    u.s = snap(u.s + m.ds);
+    const at = posOf(map, u.owner, u.route, u.s);
+    u.x = at.x; u.y = at.y; u.up = onBridge(map, u.route, u.s);
+  }
   for (const h of hits) damageUnit(s, h.target, h.raw, h.attacker, events);
   s.players[0].gateHp -= gateDamage[0];
   s.players[1].gateHp -= gateDamage[1];
 
-  // 4. Fort defences: the gate's own archers, then every finished tower. All of them stop in sudden death.
+  // 4. Fort defences: each gate's own archers, then every finished tower. All of them stop in sudden death.
   for (const p of [0, 1] as PlayerId[]) {
     const pl = s.players[p];
     pl.gateCd = Math.max(0, pl.gateCd - DT);
     for (const t of pl.towers) if (t) t.cooldown = Math.max(0, t.cooldown - DT);
     if (sd) continue;
     if (pl.gateCd <= 0) {
-      const best = nearestToGate(s, p, RULES.gateArchers.range);
+      let best: Unit | null = null, bestD = Infinity;
+      for (let g = 0; g < map.gates.length; g++) {
+        const e = nearestEnemy(s, p, gatePos(map, p, g), RULES.gateArchers.range);
+        if (e && dist(e, gatePos(map, p, g)) < bestD - EPS) { bestD = dist(e, gatePos(map, p, g)); best = e; }
+      }
       if (best) {
         pl.gateCd = RULES.gateArchers.interval;
         damageUnit(s, best, RULES.gateArchers.damage, p, events);
@@ -425,13 +471,13 @@ export function step(s: GameState, inputs: [Input[], Input[]]): GameEvent[] {
     pl.towers.forEach((t, slot) => {
       if (!t || t.buildLeft > 0 || t.cooldown > 0) return;
       const def = TOWERS[t.type];
-      const best = nearestToGate(s, p, towerRange(t, slot));
+      const best = nearestEnemy(s, p, slotPos(map, p, slot), def.range);
       if (!best) return;
       t.cooldown = def.interval;
       const dmg = def.damage * RULES.towerLevelFactor[t.level - 1];
       events.push({ type: 'towerShot', owner: p, slot, to: best.id, tower: t.type });
       if (def.splash > 0) {
-        for (const e of s.units) if (e.owner !== p && e.lane === best.lane && e.hp > 0 && Math.abs(e.x - best.x) <= def.splash + EPS) damageUnit(s, e, dmg, p, events);
+        for (const e of s.units) if (e.owner !== p && e.hp > 0 && dist(e, best) <= def.splash + EPS) damageUnit(s, e, dmg, p, events);
       } else {
         damageUnit(s, best, dmg, p, events);
       }
@@ -439,7 +485,7 @@ export function step(s: GameState, inputs: [Input[], Input[]]): GameEvent[] {
   }
 
   // 5. Clear the dead, check for a winner.
-  for (const u of s.units) if (u.hp <= 0) events.push({ type: 'death', id: u.id, lane: u.lane, x: u.x, owner: u.owner, unit: u.type });
+  for (const u of s.units) if (u.hp <= 0) events.push({ type: 'death', id: u.id, route: u.route, s: u.s, owner: u.owner, unit: u.type });
   s.units = s.units.filter(u => u.hp > 0);
 
   const dead0 = s.players[0].gateHp <= 0, dead1 = s.players[1].gateHp <= 0;

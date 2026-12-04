@@ -5,10 +5,11 @@
 // against the computer. Online play adds a second driver that sends commands to the server and
 // receives states, and nothing else in this file has to change.
 
-import { MAPS, MAP_ORDER, MapId, RULES, SPELLS, SPELL_ORDER, SpellType } from '../sim/data';
+import { RULES, SPELLS, SPELL_ORDER, SpellType } from '../sim/data';
+import { MAPS, MAP_ORDER, MapId } from '../sim/maps';
 import { Bot, Difficulty, createBot } from '../sim/bot';
 import { GameEvent, GameState, Input, PlayerId, createGame, incomeOf, spellCooldown, spellUpCost, step, suddenDeath } from '../sim/sim';
-import { PLOT_R, WALL_Y, WORLD_H, WORLD_W, nearestRoad, plotPos, setMap, towerPos } from './map';
+import { MAP, PLOT_R, WALL_Y, WORLD_H, WORLD_W, plotPos, setMap, towerPos } from './map';
 import { Renderer, Ring } from './render';
 
 interface Driver {
@@ -50,7 +51,8 @@ const renderer = new Renderer(ctx, canvas);
 let driver: Driver | null = null;
 let difficulty: Difficulty = 'normal';
 let mapChoice: MapId = 'rajpath';
-let buildLane = 0;   // the road new buildings send their soldiers down
+let roadChoice: (number | null)[] = [];   // per plot: a road picked in the build menu, or null for that plot's default
+const roadFor = (plot: number) => roadChoice[plot] ?? MAP.plotRoute[plot];
 let armed: SpellType | null = null;
 let ring: Ring | null = null;
 let aim = { x: WORLD_W / 2, y: WORLD_H / 2 };
@@ -97,7 +99,7 @@ SPELL_ORDER.forEach((sp, i) => {
 function arm(sp: SpellType): void {
   if (!driver || driver.state.players[driver.me].spellCd[sp] > 0) return;
   armed = sp; ring = null;
-  hint(`Tap the road to cast ${SPELLS[sp].name}`);
+  hint(`Tap the map to cast ${SPELLS[sp].name}`);
 }
 function disarm(): void { armed = null; hint(''); }
 function hint(text: string): void { $('hint').textContent = text; $('hint').hidden = !text; }
@@ -133,9 +135,8 @@ function tap(p: { x: number; y: number }): void {
   if (!driver || driver.state.winner !== null) return;
   const s = driver.state, me = driver.me;
   if (armed) {
-    const near = nearestRoad(p.x, p.y);
-    if (near.dist < 130) { driver.send({ type: 'spell', spell: armed, lane: near.lane, x: near.s }); disarm(); }
-    else disarm();
+    driver.send({ type: 'spell', spell: armed, x: p.x, y: p.y });
+    disarm();
     return;
   }
   if (ring) {
@@ -144,25 +145,26 @@ function tap(p: { x: number; y: number }): void {
       if (!it.enabled) return;
       const i = ring.index;
       if (it.kind === 'lane0' || it.kind === 'lane1') {
-        // Switch road: for a finished building it re-routes its soldiers, for an empty plot it sets where the next one sends them.
-        const next = ((it.kind === 'lane0' ? 0 : 1) + 1) % s.lanes.length;
-        if (s.players[me].plots[i]) driver.send({ type: 'lane', plot: i, lane: next });
-        buildLane = next;
+        // Switch road: a finished building re-routes its soldiers; an empty plot remembers it for what gets built there.
+        const next = ((it.kind === 'lane0' ? 0 : 1) + 1) % MAP.routes.length;
+        if (s.players[me].plots[i]) driver.send({ type: 'route', plot: i, route: next });
+        else roadChoice[i] = next;
         return;   // keep the menu open
       }
+      if (it.kind === 'rush') { driver.send({ type: 'rush', plot: i }); return; }
       if (ring.target === 'tower') {
         if (it.kind === 'upgrade') driver.send({ type: 'towerUp', slot: i });
         else if (it.kind === 'sell') driver.send({ type: 'towerSell', slot: i });
         else if (it.kind === 'watch' || it.kind === 'agni') { driver.send({ type: 'tower', slot: i, tower: it.kind }); everBuilt = true; stats.built++; }
       } else if (it.kind === 'upgrade') driver.send({ type: 'upgrade', plot: i });
       else if (it.kind === 'sell') driver.send({ type: 'sell', plot: i });
-      else if (it.kind !== 'watch' && it.kind !== 'agni') { driver.send({ type: 'build', plot: i, building: it.kind, lane: buildLane }); everBuilt = true; stats.built++; }
+      else if (it.kind !== 'watch' && it.kind !== 'agni') { driver.send({ type: 'build', plot: i, building: it.kind, route: roadFor(i) }); everBuilt = true; stats.built++; }
       ring = null;
       return;
     }
     ring = null;
   }
-  for (let i = 0; i < RULES.towerSlots; i++) {
+  for (let i = 0; i < s.players[me].towers.length; i++) {
     const q = towerPos(me, i);
     if (Math.abs(p.x - q.x) < 30 && p.y > q.y - 110 && p.y < q.y + 30) { ring = renderer.towerRingFor(s, me, i); return; }
   }
@@ -170,7 +172,7 @@ function tap(p: { x: number; y: number }): void {
     const q = plotPos(me, i);
     const built = s.players[me].plots[i] !== null;
     const hit = built ? Math.abs(p.x - q.x) < 44 && p.y > q.y - 78 && p.y < q.y + 24 : Math.hypot(p.x - q.x, (p.y - q.y) / 0.7) < PLOT_R + 8;
-    if (hit) { ring = renderer.ringFor(s, me, i, buildLane); return; }
+    if (hit) { ring = renderer.ringFor(s, me, i, roadFor(i)); return; }
   }
 }
 
@@ -202,15 +204,15 @@ function show(id: 'menu' | 'result' | null): void {
 
 function start(): void {
   driver = new LocalDriver(difficulty, mapChoice);
-  setMap(mapChoice, driver.state.lanes); renderer.repaint();
-  buildLane = 0;
+  setMap(mapChoice); renderer.repaint();
+  roadChoice = [];
   renderer.reset(); resize();
   disarm(); ring = null;
   paused = false; speed = 1; $('speed').textContent = '▶▶'; $('speed').classList.remove('on');
   everBuilt = false; resultShown = false; endedAt = -1;
   holding = false; paintHold();
   stats.built = stats.trained = stats.destroyed = stats.lost = 0;
-  hint(driver.state.lanes.length > 1 ? 'Build on a plot. Two roads here: pick a road in the build menu' : 'Tap a glowing plot inside your fort to build');
+  hint(MAP.routes.length > 1 ? 'Build on a plot. Each plot has a default road; the flag in its menu changes it' : 'Tap a glowing plot inside your fort to build');
   show(null);
 }
 
@@ -241,7 +243,7 @@ MAP_ORDER.forEach(id => {
     mapChoice = id;
     document.querySelectorAll('.pill.map').forEach(o => o.classList.toggle('on', o === b));
     // Show the chosen map behind the menu.
-    setMap(id, MAPS[id].lanes); renderer.repaint(); idle = createGame(id);
+    setMap(id); renderer.repaint(); idle = createGame(id);
   });
   $('maps').appendChild(b);
 });
@@ -325,7 +327,7 @@ function frame(now: number): void {
   if (d) {
     let alpha = 1;
     if (!paused) alpha = d.advance(dt * speed, ev => onStep(d, ev));
-    if (ring) ring = ring.target === 'tower' ? renderer.towerRingFor(d.state, d.me, ring.index) : renderer.ringFor(d.state, d.me, ring.index, buildLane);   // keep costs live
+    if (ring) ring = ring.target === 'tower' ? renderer.towerRingFor(d.state, d.me, ring.index) : renderer.ringFor(d.state, d.me, ring.index, roadFor(ring.index));   // keep costs live
     renderer.draw(d.state, alpha, paused ? 0 : dt, d.me, ring, armed ? { spell: armed, x: aim.x, y: aim.y } : null, !everBuilt);
     if (!$('minibox').hidden) renderer.drawMinimap(miniCtx, mini.width, mini.height, d.state);
     updateHud(d.state, d.me);

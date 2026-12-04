@@ -1,7 +1,8 @@
 // Bot-versus-bot balance run: `npm run balance`.
 // Prints win rates, match lengths and what got built, so changes in sim/data.ts can be judged quickly.
 
-import { BUILDINGS, BUILDING_ORDER, MAP_ORDER, BuildingType, MapId } from '../sim/data';
+import { BUILDINGS, BUILDING_ORDER, BuildingType } from '../sim/data';
+import { MAP_ORDER, MapId } from '../sim/maps';
 import { Difficulty, createBot } from '../sim/bot';
 import { createGame, step, GameState, Input, PlayerId } from '../sim/sim';
 
@@ -44,10 +45,10 @@ function spam(a: BuildingType, b: BuildingType): string {
   return s.winner === 0 ? 'W' : s.winner === 1 ? 'L' : '-';
 }
 
-for (const m of MAP_ORDER) series('hard', 'hard', 200, m);
-series('normal', 'normal', 200);
-series('hard', 'normal', 200);
-series('normal', 'easy', 200);
+for (const m of MAP_ORDER) series('hard', 'hard', 60, m);
+series('normal', 'normal', 60);
+series('hard', 'normal', 60);
+series('normal', 'easy', 60);
 
 const army = BUILDING_ORDER.filter(k => BUILDINGS[k].unit);
 console.log('\nOnly one building type vs only another (row vs column, W = row wins):');

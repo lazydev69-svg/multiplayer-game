@@ -36,22 +36,29 @@ npm run balance    # computer-vs-computer win rates and counter table
 | Gaj Shala | Gaja, war elephant, double damage to gates | Archers | Most things in equal number |
 | Khadan | Nothing: a gold mine | | |
 
-## Maps, lanes and towers
+## Maps, roads and towers
 
-- Three maps: **Rajpath** (one road), **Do Raha** (two separate roads), **Setu** (two roads that cross at a bridge).
-- Soldiers on different roads never meet, even at the bridge: one road passes under the other.
-- Every troop building sends its soldiers down one road. The flag in its menu switches the road.
-- Four platforms on your wall take defence towers: **Prahari Burj** (fast archers, long reach) and **Agni Burj** (fire, splash damage). Each upgrades to level 3. A tower's menu lights up the stretch of road it covers.
+- Four maps: **Rajpath** (one road), **Do Raha** (two gates, two separate roads), **Sangam** (one
+  road that forks and rejoins), **Setu** (two gates, roads crossing at a bridge).
+- Soldiers walk their road but fight in real map positions. Melee troops hit what is in front of
+  them on their own level; archers, sages and towers hit anything inside their radius, including
+  from a bridge onto the road below.
+- Each plot has a default road for its soldiers. The flag in a building's menu changes it.
+- **Extra unit** in a troop building's menu buys one soldier on the spot.
+- Tower platforms sit on the wall and out in the field. A tower's menu shows the circle it covers.
+  Two types: **Prahari Burj** (fast archers, long reach) and **Agni Burj** (fire, splash damage).
+- `docs/original-reference.md` records what the original game does and where ours still differs.
 
 ## How the code is laid out
 
 ```
 sim/      The rules. Pure, deterministic, no graphics, no network.
+  maps.ts   Road geometry for every map. The rules need it, so it lives here.
   data.ts   Every balance number. Tune the game here and nowhere else.
   sim.ts    createGame() and step(state, inputs): one tick of the match.
   bot.ts    The computer player. It only issues the same commands a human can.
 client/   The browser game.
-  map.ts    Where each map's lanes, forts, plots and tower slots sit on screen. A new map is new numbers here.
+  map.ts    Screen-side helpers for the current map (plots, gates, bridges to draw).
   art.ts    All drawing: background, forts, buildings, soldiers, icons.
   render.ts Camera, effects, build ring, minimap.
   main.ts   Menu, input, game loop.

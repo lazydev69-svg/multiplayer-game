@@ -1,8 +1,8 @@
 // The computer opponent. It only produces the same Inputs a human can, so it cannot cheat,
 // and it runs anywhere the sim runs (browser now, server later for filling empty rooms).
 
-import { BUILDINGS, RULES, SPELLS, TOWERS, BuildingType, UnitType } from './data';
-import { GameState, Input, PlayerId, distToGate, gateX, spellUpCost, towerUpgradeCost, upgradeCost, whyNot } from './sim';
+import { BUILDINGS, SPELLS, TOWERS, BuildingType, UnitType } from './data';
+import { GameState, Input, PlayerId, Unit, mapOf, rushCost, spellUpCost, threatTo, towerUpgradeCost, upgradeCost, whyNot } from './sim';
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
 
@@ -45,21 +45,30 @@ export function createBot(me: PlayerId, difficulty: Difficulty, seed = 1): Bot {
     for (const u of s.units) if (u.owner === p) c[u.type]++;
     return c;
   }
-  /** How close the enemy's lead soldier is to my gate: 0 = at their gate, 1 = at mine. */
-  function threat(s: GameState): number {
-    let best = 0;
-    for (const u of s.units) if (u.owner === enemy) best = Math.max(best, 1 - distToGate(s, u, me) / s.lanes[u.lane]);
+  const threat = (s: GameState) => threatTo(s, me);
+  /** The road that needs soldiers most: where the enemy has pushed furthest against the fewest of mine. */
+  function pickRoute(s: GameState): number {
+    const routes = mapOf(s).routes;
+    let best = 0, bestNeed = -Infinity;
+    for (let r = 0; r < routes.length; r++) {
+      let need = rng() * 0.5;
+      for (const b of s.players[me].plots) if (b && b.route === r && BUILDINGS[b.type].unit) need -= 1.5;
+      // Enemy soldiers close to any point of this road are a reason to defend it.
+      for (const e of s.units) {
+        if (e.owner !== enemy) continue;
+        const mineNear = s.units.some(u => u.owner === me && u.route === r && Math.hypot(u.x - e.x, u.y - e.y) < 200);
+        need += mineNear ? 0.3 : 0.8 * (e.s / routes[e.route].total);
+      }
+      if (need > bestNeed) { bestNeed = need; best = r; }
+    }
     return best;
   }
-  /** The lane that needs soldiers most: where the enemy outnumbers me by the widest margin. */
-  function pickLane(s: GameState): number {
-    let best = 0, bestNeed = -Infinity;
-    for (let lane = 0; lane < s.lanes.length; lane++) {
-      let need = rng() * 0.5;
-      for (const u of s.units) if (u.lane === lane) need += u.owner === enemy ? 1 : -1;
-      for (const b of s.players[me].plots) if (b && b.lane === lane && BUILDINGS[b.type].unit) need -= 1.5;
-      for (const b of s.players[enemy].plots) if (b && b.lane === lane && BUILDINGS[b.type].unit) need += 1.5;
-      if (need > bestNeed) { bestNeed = need; best = lane; }
+  /** The spot that catches the most of `group` inside `radius`. */
+  function bestCluster(group: Unit[], radius: number): { x: number; y: number; n: number } {
+    let best = { x: 0, y: 0, n: 0 };
+    for (const f of group) {
+      const n = group.filter(o => Math.hypot(o.x - f.x, o.y - f.y) <= radius).length;
+      if (n > best.n) best = { x: f.x, y: f.y, n };
     }
     return best;
   }
@@ -90,40 +99,29 @@ export function createBot(me: PlayerId, difficulty: Difficulty, seed = 1): Bot {
 
   function castSpells(s: GameState, out: Input[]): void {
     const tryCast = (input: Input) => { if (!whyNot(s, me, input)) { out.push(input); return true; } return false; };
-    for (let lane = 0; lane < s.lanes.length; lane++) {
-      const foes = s.units.filter(u => u.owner === enemy && u.lane === lane);
-      const friends = s.units.filter(u => u.owner === me && u.lane === lane);
-      // Meteor: the spot that catches the most enemies.
-      if (foes.length >= 3) {
-        let bestX = 0, bestN = 0;
-        for (const f of foes) {
-          const n = foes.filter(o => Math.abs(o.x - f.x) <= SPELLS.ulka.radius).length;
-          if (n > bestN) { bestN = n; bestX = f.x; }
-        }
-        if (bestN >= 3 && tryCast({ type: 'spell', spell: 'ulka', lane, x: bestX })) return;
-      }
-      // Heal: a group of mine that is actually hurt.
-      let healX = 0, healNeed = 0;
-      for (const f of friends) {
-        let need = 0;
-        for (const o of friends) if (Math.abs(o.x - f.x) <= SPELLS.amrit.radius) need += Math.min(SPELLS.amrit.heal, o.maxHp - o.hp);
-        if (need > healNeed) { healNeed = need; healX = f.x; }
-      }
-      if (healNeed >= 170 && tryCast({ type: 'spell', spell: 'amrit', lane, x: healX })) return;
-      // Haste: a real group of mine that is about to fight or is at the enemy gate.
-      if (friends.length >= 4) {
-        let bestX = 0, bestN = 0;
-        for (const f of friends) {
-          const n = friends.filter(o => Math.abs(o.x - f.x) <= SPELLS.vega.radius).length;
-          if (n > bestN) { bestN = n; bestX = f.x; }
-        }
-        const fighting = foes.some(f => Math.abs(f.x - bestX) < 260) || Math.abs(bestX - gateX(s, enemy, lane)) < 200;
-        if (bestN >= 4 && fighting && tryCast({ type: 'spell', spell: 'vega', lane, x: bestX })) return;
-      }
-      // Frost: enemies knocking on my gate.
-      const near = foes.filter(f => distToGate(s, f, me) < 280);
-      if (near.length >= 3 && tryCast({ type: 'spell', spell: 'hima', lane, x: near.reduce((a, f) => a + f.x, 0) / near.length })) return;
+    const foes = s.units.filter(u => u.owner === enemy);
+    const friends = s.units.filter(u => u.owner === me);
+    // Meteor: the spot that catches the most enemies.
+    const hit = bestCluster(foes, SPELLS.ulka.radius);
+    if (hit.n >= 3 && tryCast({ type: 'spell', spell: 'ulka', x: hit.x, y: hit.y })) return;
+    // Heal: a group of mine that is actually hurt.
+    let heal = { x: 0, y: 0, need: 0 };
+    for (const f of friends) {
+      let need = 0;
+      for (const o of friends) if (Math.hypot(o.x - f.x, o.y - f.y) <= SPELLS.amrit.radius) need += Math.min(SPELLS.amrit.heal, o.maxHp - o.hp);
+      if (need > heal.need) heal = { x: f.x, y: f.y, need };
     }
+    if (heal.need >= 170 && tryCast({ type: 'spell', spell: 'amrit', x: heal.x, y: heal.y })) return;
+    // Haste: a real group of mine that is about to fight or is at the enemy gate.
+    const pack = bestCluster(friends, SPELLS.vega.radius);
+    if (pack.n >= 4) {
+      const fighting = foes.some(f => Math.hypot(f.x - pack.x, f.y - pack.y) < 260) || friends.some(f => Math.hypot(f.x - pack.x, f.y - pack.y) < 60 && f.s > mapOf(s).routes[f.route].total - 220);
+      if (fighting && tryCast({ type: 'spell', spell: 'vega', x: pack.x, y: pack.y })) return;
+    }
+    // Frost: enemies knocking on my gate.
+    const near = foes.filter(f => mapOf(s).routes[f.route].total - f.s < 280);
+    const cold = bestCluster(near, SPELLS.hima.radius);
+    if (cold.n >= 3) tryCast({ type: 'spell', spell: 'hima', x: cold.x, y: cold.y });
   }
 
   return {
@@ -139,8 +137,8 @@ export function createBot(me: PlayerId, difficulty: Difficulty, seed = 1): Bot {
       const armyBuildings = pl.plots.filter(b => b && BUILDINGS[b.type].unit).length;
       const towerCount = pl.towers.filter(t => t).length;
       const wantTowers = Math.min(cfg.towers, armyBuildings >= 5 ? 3 : armyBuildings >= 3 ? 2 : armyBuildings >= 2 ? 1 : 0) + (danger > 0.75 && cfg.towers > 0 ? 1 : 0);
-      if (towerCount < Math.min(RULES.towerSlots, wantTowers)) {
-        const slot = [1, 2, 0, 3].find(i => !pl.towers[i])!;
+      if (towerCount < Math.min(pl.towers.length, wantTowers)) {
+        const slot = pl.towers.findIndex(t => !t);
         const type = towerCount % 2 === 1 ? 'agni' : 'watch';
         if (pl.gold >= TOWERS[type].cost) { out.push({ type: 'tower', slot, tower: type }); return out; }
         if (danger > 0.75) return out;   // under attack: save for the tower
@@ -153,7 +151,7 @@ export function createBot(me: PlayerId, difficulty: Difficulty, seed = 1): Bot {
         if (danger > 0.8 && pl.gold < BUILDINGS[want].cost && pl.gold >= BUILDINGS.barracks.cost) want = 'barracks';
         if (pl.gold >= BUILDINGS[want].cost) {
           const empties = pl.plots.map((b, i) => (b ? -1 : i)).filter(i => i >= 0);
-          out.push({ type: 'build', plot: empties[Math.floor(rng() * empties.length)], building: want, lane: pickLane(s) });
+          out.push({ type: 'build', plot: empties[Math.floor(rng() * empties.length)], building: want, route: pickRoute(s) });
           want = null;
         }
         if (!cfg.upgrades || pl.gold < 320) return out;
@@ -173,6 +171,12 @@ export function createBot(me: PlayerId, difficulty: Difficulty, seed = 1): Bot {
         });
         const reserve = free >= 0 ? 200 : 0;
         if (best && pl.gold >= bestCost + reserve) out.push(best);
+        else if (danger > 0.7 && cfg.counters) {
+          // Under pressure with gold to spare: buy a soldier outright from the cheapest building.
+          let pick = -1, pickCost = Infinity;
+          pl.plots.forEach((b, i) => { const c = b ? rushCost(b) : null; if (b && c !== null && b.buildLeft <= 0 && b.rushCd <= 0 && c < pickCost) { pickCost = c; pick = i; } });
+          if (pick >= 0 && pl.gold >= pickCost) out.push({ type: 'rush', plot: pick });
+        }
         else if (free < 0 && cfg.spells) {
           // Nothing left to build: put spare gold into spells, meteor first.
           for (const spell of ['ulka', 'vega', 'amrit', 'hima'] as const) {

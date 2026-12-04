@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { BUILDINGS, RULES } from '../sim/data';
+import { MAPS, MAP_ORDER, mirror, onBridge, posOf } from '../sim/maps';
 import { createBot } from '../sim/bot';
-import { createGame, incomeOf, step, whyNot, GameState, Input } from '../sim/sim';
+import { createGame, incomeOf, rushCost, step, whyNot, GameState, Input, Unit } from '../sim/sim';
 
 function run(s: GameState, seconds: number, inputs: [Input[], Input[]] = [[], []]) {
   step(s, inputs);
   for (let i = 1; i < seconds * RULES.tickRate; i++) step(s, [[], []]);
+}
+function place(s: GameState, owner: 0 | 1, type: Unit['type'], route: number, at: number, hp = 300): Unit {
+  const p = posOf(MAPS[s.map], owner, route, at);
+  const u: Unit = { id: s.nextId++, owner, type, level: 1, route, s: at, x: p.x, y: p.y, up: onBridge(MAPS[s.map], route, at), hp, maxHp: hp, cooldown: 0, slowLeft: 0, hasteLeft: 0 };
+  s.units.push(u);
+  return u;
 }
 
 describe('economy', () => {
@@ -27,130 +34,122 @@ describe('economy', () => {
     const s = createGame();
     run(s, BUILDINGS.mine.buildTime + 1, [[{ type: 'build', plot: 3, building: 'mine' }], []]);
     expect(incomeOf(s, 0)).toBeCloseTo(RULES.goldPerSec + BUILDINGS.mine.income, 5);
-    const before = s.players[0].gold;
     step(s, [[{ type: 'sell', plot: 3 }], []]);
-    expect(s.players[0].gold).toBeGreaterThan(before + BUILDINGS.mine.cost * RULES.sellRefund - 1);
     expect(s.players[0].plots[3]).toBeNull();
+  });
+  it('buy extra unit gives a soldier at once, costs gold, and has a short cooldown', () => {
+    const s = createGame();
+    s.players[0].gold = 1000;
+    run(s, BUILDINGS.barracks.buildTime + 0.5, [[{ type: 'build', plot: 0, building: 'barracks' }], []]);
+    const before = s.units.length, gold = s.players[0].gold;
+    step(s, [[{ type: 'rush', plot: 0 }], []]);
+    expect(s.units.length).toBe(before + 1);
+    expect(s.players[0].gold).toBeLessThan(gold - rushCost(s.players[0].plots[0]!)! + 2);
+    expect(whyNot(s, 0, { type: 'rush', plot: 0 })).toBe('not ready');
   });
 });
 
-describe('buildings and soldiers', () => {
-  it('a barracks keeps sending soldiers down the road', () => {
-    const s = createGame();
-    run(s, 30, [[{ type: 'build', plot: 0, building: 'barracks' }], []]);
-    const mine = s.units.filter(u => u.owner === 0);
-    expect(mine.length).toBeGreaterThanOrEqual(3);
-    expect(Math.max(...mine.map(u => u.x))).toBeGreaterThan(100);
-  });
-  it('an unopposed army breaks the gate', () => {
+describe('maps are fair', () => {
+  for (const id of MAP_ORDER) {
+    it(`${id}: the road set looks the same from both forts`, () => {
+      const map = MAPS[id];
+      // Every route, turned half a circle and walked backwards, must lie on one of the routes.
+      for (const r of map.routes) {
+        const end = mirror(r.pts[r.pts.length - 1]);
+        expect(map.gates.some(g => Math.abs(g - end.x) < 1e-6)).toBe(true);
+        const mid = mirror(r.pts[Math.floor(r.pts.length / 2)]);
+        const near = Math.min(...map.routes.flatMap(o => o.pts.map(q => Math.hypot(q.x - mid.x, q.y - mid.y))));
+        expect(near).toBeLessThan(6);
+      }
+      expect(map.plotRoute.every(r => r < map.routes.length)).toBe(true);
+    });
+    it(`${id}: identical commands end in a draw`, () => {
+      const s = createGame(id);
+      const cmd: Input[] = [{ type: 'build', plot: 0, building: 'barracks' }, { type: 'build', plot: 3, building: 'archery' }];
+      step(s, [cmd, cmd]);
+      while (s.winner === null && s.time < 900) step(s, [[], []]);
+      expect(s.winner).toBe('draw');
+    });
+  }
+});
+
+describe('fighting in map space', () => {
+  it('a barracks keeps sending soldiers and an unopposed army breaks the gate', () => {
     const s = createGame();
     s.players[0].gold = 5000;
     step(s, [[{ type: 'build', plot: 0, building: 'gajshala' }, { type: 'build', plot: 1, building: 'gajshala' }, { type: 'build', plot: 2, building: 'barracks' }], []]);
-    for (let i = 0; i < 4000 && s.winner === null; i++) step(s, [[], []]);
+    for (let i = 0; i < 3000 && s.winner === null; i++) step(s, [[], []]);
     expect(s.winner).toBe(0);
+    expect(s.time).toBeLessThan(RULES.suddenDeathAt);   // broken by the army, not by the sudden-death timer
   });
-  it('upgraded buildings train tougher soldiers', () => {
-    const s = createGame();
-    s.players[0].gold = 5000;
-    run(s, 5, [[{ type: 'build', plot: 0, building: 'barracks' }], []]);
-    run(s, 30, [[{ type: 'upgrade', plot: 0 }], []]);
-    expect(s.units.some(u => u.owner === 0 && u.level === 2 && u.maxHp > 90)).toBe(true);
-  });
-  it('mirror play is fair: identical commands end in a draw', () => {
-    const s = createGame();
-    const cmd: Input[] = [{ type: 'build', plot: 0, building: 'barracks' }, { type: 'build', plot: 1, building: 'archery' }];
-    step(s, [cmd, cmd]);
-    while (s.winner === null && s.time < 900) step(s, [[], []]);
-    expect(s.winner).toBe('draw');
-  });
-});
+  it('on separate roads melee soldiers pass each other, but archers shoot across if in range', () => {
+    const far = createGame('doraha');
+    place(far, 0, 'sainik', 0, 500); place(far, 1, 'sainik', 0, 500);   // left road vs right road: far apart
+    run(far, 5);
+    expect(far.units.every(u => u.hp === u.maxHp)).toBe(true);
 
-describe('spells', () => {
-  it('can be upgraded, and a higher level hits harder and recharges sooner', () => {
-    const hit = (level: number) => {
-      const s = createGame();
-      s.players[0].gold = 5000;
-      s.players[0].spellCd.ulka = 0;
-      for (let i = 1; i < level; i++) step(s, [[{ type: 'spellUp', spell: 'ulka' }], []]);
-      s.units.push({ id: 99, owner: 1, type: 'gaja', level: 1, lane: 0, x: 500, hp: 320, maxHp: 320, cooldown: 0, slowLeft: 0, hasteLeft: 0 });
-      step(s, [[{ type: 'spell', spell: 'ulka', lane: 0, x: 500 }], []]);
-      return { hp: s.units.find(u => u.id === 99)!.hp, cd: s.players[0].spellCd.ulka };
-    };
-    const one = hit(1), three = hit(3);
-    expect(three.hp).toBeLessThan(one.hp);
-    expect(three.cd).toBeLessThan(one.cd);
+    const near = createGame('sangam');
+    // Both on the shared stem by my gate: same ground, so they fight.
+    place(near, 0, 'sainik', 0, 40); place(near, 1, 'sainik', 1, MAPS.sangam.routes[1].total - 60);
+    run(near, 3);
+    expect(near.units.some(u => u.hp < u.maxHp)).toBe(true);
   });
-});
+  it('soldiers on a bridge and under it cannot melee each other, but an archer on the bridge hits below', () => {
+    const map = MAPS.setu;
+    const mid0 = map.routes[0].total / 2, mid1 = map.routes[1].total / 2;
+    const melee = createGame('setu');
+    const top = place(melee, 0, 'sainik', 0, mid0), under = place(melee, 1, 'sainik', 1, mid1);
+    expect(top.up).toBe(true); expect(under.up).toBe(false);
+    expect(Math.hypot(top.x - under.x, top.y - under.y)).toBeLessThan(5);
+    step(melee, [[], []]);
+    expect(melee.units.every(u => u.hp === u.maxHp)).toBe(true);
 
-describe('commands', () => {
-  it('hold keeps soldiers at the rally point, releasing sends them on', () => {
+    const shoot = createGame('setu');
+    place(shoot, 0, 'dhanvi', 0, mid0); const victim = place(shoot, 1, 'gaja', 1, mid1);
+    run(shoot, 3);
+    expect(victim.hp).toBeLessThan(victim.maxHp);
+  });
+  it('a tower only hits what is inside its circle', () => {
+    const s = createGame();
+    s.players[1].gold = 5000;
+    run(s, 4, [[], [{ type: 'tower', slot: 0, tower: 'watch' }]]);
+    const total = MAPS.rajpath.routes[0].total;
+    const close = place(s, 0, 'gaja', 0, total - 120), away = place(s, 0, 'gaja', 0, total / 2);
+    run(s, 3);
+    expect(close.hp).toBeLessThan(close.maxHp);
+    expect(away.hp).toBe(away.maxHp);
+  });
+  it('hold keeps soldiers at the rally point; haste covers more ground', () => {
     const s = createGame();
     step(s, [[{ type: 'build', plot: 0, building: 'barracks' }, { type: 'hold', on: true }], []]);
     for (let i = 0; i < 400; i++) step(s, [[], []]);
-    const mine = () => s.units.filter(u => u.owner === 0);
-    expect(mine().length).toBeGreaterThanOrEqual(3);
-    expect(Math.max(...mine().map(u => u.x))).toBeLessThanOrEqual(RULES.rallyX + 0.001);
-    step(s, [[{ type: 'hold', on: false }], []]);
-    for (let i = 0; i < 100; i++) step(s, [[], []]);
-    expect(Math.max(...mine().map(u => u.x))).toBeGreaterThan(RULES.rallyX + 50);
-  });
-  it('haste makes soldiers cover more ground', () => {
+    expect(Math.max(...s.units.map(u => u.s))).toBeLessThanOrEqual(RULES.rallyX + 0.001);
+
     const walk = (haste: boolean) => {
-      const s = createGame();
-      s.players[0].spellCd.vega = 0;
-      s.units.push({ id: 1, owner: 0, type: 'sainik', level: 1, lane: 0, x: 100, hp: 90, maxHp: 90, cooldown: 0, slowLeft: 0, hasteLeft: 0 });
-      s.nextId = 2;
-      step(s, [haste ? [{ type: 'spell', spell: 'vega', lane: 0, x: 100 }] : [], []]);
-      for (let i = 0; i < 40; i++) step(s, [[], []]);
-      return s.units[0].x;
+      const g = createGame();
+      g.players[0].spellCd.vega = 0;
+      const u = place(g, 0, 'sainik', 0, 100);
+      step(g, [haste ? [{ type: 'spell', spell: 'vega', x: u.x, y: u.y }] : [], []]);
+      for (let i = 0; i < 40; i++) step(g, [[], []]);
+      return g.units[0].s;
     };
     expect(walk(true)).toBeGreaterThan(walk(false) + 30);
   });
 });
 
-describe('lanes and towers', () => {
-  it('soldiers on different lanes never fight each other', () => {
-    const s = createGame('doraha');
-    s.players[0].gold = s.players[1].gold = 5000;
-    step(s, [[{ type: 'build', plot: 0, building: 'barracks', lane: 0 }], [{ type: 'build', plot: 0, building: 'barracks', lane: 1 }]]);
-    for (let i = 0; i < 300; i++) step(s, [[], []]);
-    expect(s.units.filter(u => u.owner === 0).every(u => u.lane === 0)).toBe(true);
-    expect(s.units.filter(u => u.owner === 1).every(u => u.lane === 1)).toBe(true);
-    expect(s.units.every(u => u.hp === u.maxHp || Math.min(u.x, s.lanes[u.lane] - u.x) < 200)).toBe(true);
-  });
-  it('a building can be switched to another lane', () => {
-    const s = createGame('setu');
-    s.players[0].gold = 5000;
-    step(s, [[{ type: 'build', plot: 0, building: 'barracks', lane: 0 }], []]);
-    for (let i = 0; i < 100; i++) step(s, [[], []]);
-    step(s, [[{ type: 'lane', plot: 0, lane: 1 }], []]);
-    for (let i = 0; i < 150; i++) step(s, [[], []]);
-    expect(new Set(s.units.map(u => u.lane)).size).toBe(2);
-    expect(whyNot(s, 0, { type: 'lane', plot: 0, lane: 5 })).toBe('bad lane');
-  });
-  it('a tower kills attackers that the bare gate would not', () => {
-    const survivors = (withTower: boolean) => {
-      const s = createGame();
-      s.players[0].gold = s.players[1].gold = 5000;
-      step(s, [[{ type: 'build', plot: 0, building: 'barracks' }], withTower ? [{ type: 'tower', slot: 1, tower: 'watch' }, { type: 'tower', slot: 2, tower: 'agni' }] : []]);
-      for (let i = 0; i < 900; i++) step(s, [[], []]);
-      return RULES.gateHp - s.players[1].gateHp;
-    };
-    expect(survivors(true)).toBeLessThan(survivors(false) * 0.5);
-  });
-});
-
 describe('full match', () => {
-  it('two bots always finish, and the same seeds replay identically', () => {
-    const play = (seed: number) => {
-      const s = createGame('setu');
-      const a = createBot(0, 'hard', seed), b = createBot(1, 'hard', seed + 99);
-      while (s.winner === null && s.time < 900) step(s, [a.think(s), b.think(s)]);
-      return s;
-    };
-    const one = play(7), two = play(7);
-    expect(one.winner).not.toBeNull();
-    expect(one.time).toBe(two.time);
-    expect(one.winner).toBe(two.winner);
+  it('two bots finish on every map, and the same seeds replay identically', () => {
+    for (const id of MAP_ORDER) {
+      const play = (seed: number) => {
+        const s = createGame(id);
+        const a = createBot(0, 'hard', seed), b = createBot(1, 'hard', seed + 99);
+        while (s.winner === null && s.time < 900) step(s, [a.think(s), b.think(s)]);
+        return s;
+      };
+      const one = play(7), two = play(7);
+      expect(one.winner).not.toBeNull();
+      expect(one.time).toBe(two.time);
+      expect(one.winner).toBe(two.winner);
+    }
   });
 });

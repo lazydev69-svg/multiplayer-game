@@ -3,7 +3,7 @@
 
 import { BuildingType, TowerType, UnitType } from '../sim/data';
 import { PlayerId } from '../sim/sim';
-import { BRIDGE, GATE_X, LANE_COLORS, PLOT_R, POND, ROADS, Road, SHRINES, WALL_Y, WORLD_H, WORLD_W, distToRoad, plotPos, towerPos } from './map';
+import { BRIDGES, BridgeArt, LANE_COLORS, MAP, PLOT_R, POND, ROADS, Route, SHRINES, WALL_Y, WORLD_H, WORLD_W, distToRoad, gatesOf, plotPos, slotOnWall, towerPos } from './map';
 
 export const INK = '#3A2616';
 export const TEAM = [
@@ -110,7 +110,7 @@ function shrine(c: Ctx, x: number, y: number): void {
 }
 
 /** Points along the road, offset sideways by `off` map units. */
-function roadLine(c: Ctx, road: Road, off = 0, extend = 120): void {
+function roadLine(c: Ctx, road: Route, off = 0, extend = 84): void {
   c.beginPath();
   const pts = road.pts;
   c.moveTo(pts[0].x + off, pts[0].y + extend);
@@ -129,10 +129,16 @@ function fortWalls(c: Ctx, p: PlayerId): void {
   // Side walls enclosing the courtyard.
   const y0 = p === 0 ? y : 0, y1 = p === 0 ? WORLD_H : y;
   for (const x of [30, WORLD_W - 30 - 20]) { c.beginPath(); c.rect(x, y0, 20, y1 - y0); tex(c, stone, 'brick', x, y0, 20, y1 - y0); }
-  c.save(); c.translate(GATE_X, y); c.scale(ART, ART);
+  c.save(); c.translate(WORLD_W / 2, y); c.scale(ART, ART);
   const half = (WORLD_W / 2 - 30) / ART;
+  // Gate positions measured from the middle of the wall, left to right.
+  const gs = gatesOf(p).map(g => (g - WORLD_W / 2) / ART).sort((a, b) => a - b);
+  const segs: [number, number][] = [];
+  let from = -half;
+  for (const g of gs) { segs.push([from, g - 44]); from = g + 44; }
+  segs.push([from, half]);
   // Front wall in two halves with a gap for the gate: walkway on top, then the darker front face.
-  for (const [x0, x1] of [[-half, -44], [44, half]] as [number, number][]) {
+  for (const [x0, x1] of segs) {
     c.beginPath(); c.rect(x0, -30, x1 - x0, 30); tex(c, stoneTop, 'plank', x0, -30, x1 - x0, 30);
     c.beginPath(); c.rect(x0, 0, x1 - x0, 34); tex(c, stone, 'brick', x0, 0, x1 - x0, 34);
     for (let x = x0 + 4; x < x1 - 14; x += 26) { c.beginPath(); c.rect(x, -44, 16, 15); tex(c, stoneTop, 'none', x, -44, 16, 15, 1.8); }
@@ -141,9 +147,9 @@ function fortWalls(c: Ctx, p: PlayerId): void {
     c.strokeStyle = 'rgba(60,40,20,0.55)'; c.lineWidth = 1.2; for (let x = x0 + 70; x < x1 - 40; x += 170) { c.beginPath(); c.moveTo(x, 4); c.lineTo(x + 5, 14); c.lineTo(x - 2, 22); c.lineTo(x + 4, 32); c.stroke(); }
   }
   // Round towers with ribbed domes in the team colour.
-  const txs = [-half + 14, -62, 62, half - 14];
+  const txs = [-half + 14, half - 14, ...gs.flatMap(g => [g - 62, g + 62])];
   for (const x of txs) {
-    const big = Math.abs(x) < 80;
+    const big = gs.some(g => Math.abs(x - g) < 80);
     const r = big ? 32 : 26;
     c.fillStyle = 'rgba(40,30,15,0.3)'; ell(c, x + 5, 40, r * 1.1, 10); c.fill();
     rr(c, x - r, -34, r * 2, 72, 2); tex(c, stone, 'brick', x - r, -34, r * 2, 72);
@@ -162,10 +168,9 @@ function fortWalls(c: Ctx, p: PlayerId): void {
 
 /** Paints the whole map once. The result is reused every frame. */
 /** The bridge where two lanes cross: a wooden deck with stone ends, carrying the upper lane. */
-export function drawBridge(c: Ctx): void {
-  if (!BRIDGE) return;
+export function drawBridge(c: Ctx, b: BridgeArt): void {
   const L = 74, W = 33;
-  c.save(); c.translate(BRIDGE.x, BRIDGE.y); c.rotate(BRIDGE.angle);
+  c.save(); c.translate(b.x, b.y); c.rotate(b.angle);
   c.fillStyle = 'rgba(30,20,10,0.38)'; rr(c, -L + 6, -W + 8, L * 2, W * 2, 6); c.fill();
   c.beginPath(); c.rect(-L, -W, L * 2, W * 2); tex(c, '#B98654', 'none', -L, -W, L * 2, W * 2, 2.4);
   c.strokeStyle = 'rgba(70,40,15,0.55)'; c.lineWidth = 1.2;
@@ -179,7 +184,15 @@ export function drawBridge(c: Ctx): void {
 }
 
 /** An empty tower slot on the wall: a stone platform. */
-function towerSlot(c: Ctx, x: number, y: number): void {
+function towerSlot(c: Ctx, x: number, y: number, onWall: boolean): void {
+  if (!onWall) {
+    // Out in the field: a low round stone base.
+    c.fillStyle = 'rgba(40,30,15,0.3)'; ell(c, x + 3, y + 6, 30, 13); c.fill();
+    ell(c, x, y, 27, 15); fillStroke(c, '#CDBE9F', 2.2);
+    for (let k = 0; k < 12; k++) { const a = (k / 12) * 6.283; ell(c, x + Math.cos(a) * 23, y + Math.sin(a) * 12, 5, 3.4); fillStroke(c, k % 2 ? '#BFB6A6' : '#D8D0C0', 1.1); }
+    c.fillStyle = 'rgba(60,40,20,0.3)'; ell(c, x, y, 13, 6); c.fill();
+    return;
+  }
   c.fillStyle = 'rgba(40,30,15,0.3)'; ell(c, x + 3, y + 30, 26, 8); c.fill();
   c.beginPath(); c.rect(x - 22, y - 24, 44, 52); tex(c, '#D9C39C', 'brick', x - 22, y - 24, 44, 52);
   c.beginPath(); c.rect(x - 25, y - 30, 50, 12); tex(c, '#EBD9B6', 'none', x - 25, y - 30, 50, 12, 2);
@@ -231,13 +244,15 @@ export function paintBackground(): HTMLCanvasElement {
     }
     // Worn path from the gate into the yard.
     const gy = p === 0 ? y0 : y1;
-    const wear = c.createRadialGradient(GATE_X, gy, 10, GATE_X, gy, 260);
-    wear.addColorStop(0, 'rgba(120,90,50,0.45)'); wear.addColorStop(1, 'rgba(120,90,50,0)');
-    c.fillStyle = wear; c.fillRect(30, y0, WORLD_W - 60, y1 - y0);
+    for (const gx of gatesOf(p)) {
+      const wear = c.createRadialGradient(gx, gy, 10, gx, gy, 220);
+      wear.addColorStop(0, 'rgba(120,90,50,0.45)'); wear.addColorStop(1, 'rgba(120,90,50,0)');
+      c.fillStyle = wear; c.fillRect(30, y0, WORLD_W - 60, y1 - y0);
+    }
   }
 
   if (POND) {
-  c.save(); c.translate(POND[0] - 710, POND[1] - 1000);
+  c.save(); c.translate(POND.x - 710, POND.y - 1000);
   // ---- Pond: sandy shore, deep-to-shallow water, ripples, reeds, lotus.
   ell(c, 710, 1000, 84, 50); c.fillStyle = '#C9B37E'; c.fill(); c.lineWidth = 2; c.strokeStyle = 'rgba(90,70,35,0.6)'; c.stroke();
   const wg = c.createRadialGradient(700, 990, 6, 710, 998, 80);
@@ -282,7 +297,7 @@ export function paintBackground(): HTMLCanvasElement {
   }
 
   }
-  if (BRIDGE) drawBridge(c);
+  for (const b of BRIDGES) drawBridge(c, b);
   // Lane markers: a coloured pennant where each road leaves each gate, so lanes can be told apart.
   if (ROADS.length > 1) ROADS.forEach((road, l) => {
     for (const i of [14, road.pts.length - 15]) {
@@ -305,9 +320,9 @@ export function paintBackground(): HTMLCanvasElement {
   }
 
   // ---- Props between the forts.
-  for (const [sx, sy] of SHRINES) shrine(c, sx, sy);
+  for (const sh of SHRINES) shrine(c, sh.x, sh.y);
   for (const [x, y, s] of [[420, 1010, 12], [120, 1150, 15], [770, 620, 14], [300, 640, 11], [560, 1180, 12], [800, 840, 16], [200, 520, 10], [520, 600, 9], [690, 1160, 11]]) {
-    if (distToRoad(x, y) > 52 && !(POND && Math.hypot((x - POND[0]) / 100, (y - POND[1]) / 62) < 1)) rock(c, x, y, s);
+    if (distToRoad(x, y) > 52 && !(POND && Math.hypot((x - POND.x) / 100, (y - POND.y) / 62) < 1)) rock(c, x, y, s);
   }
   for (let i = 0; i < 150; i++) {
     const x = 40 + r() * (WORLD_W - 80), y = fieldTop + 60 + r() * (fieldH - 120);
@@ -317,7 +332,7 @@ export function paintBackground(): HTMLCanvasElement {
   }
   for (let i = 0; i < 60; i++) {   // bushes
     const x = 40 + r() * (WORLD_W - 80), y = fieldTop + 70 + r() * (fieldH - 140);
-    if (distToRoad(x, y) < 50 || (POND && Math.hypot((x - POND[0]) / 95, (y - POND[1]) / 60) < 1)) continue;
+    if (distToRoad(x, y) < 50 || (POND && Math.hypot((x - POND.x) / 95, (y - POND.y) / 60) < 1)) continue;
     c.fillStyle = INK; circle(c, x, y, 7.5); c.fill(); circle(c, x + 7, y + 1.5, 6); c.fill();
     c.fillStyle = '#3E9A48'; circle(c, x, y, 6); c.fill(); circle(c, x + 7, y + 1.5, 4.6); c.fill();
     c.fillStyle = '#74C45C'; circle(c, x - 1.6, y - 1.8, 2.8); c.fill();
@@ -330,8 +345,9 @@ export function paintBackground(): HTMLCanvasElement {
     const x = edge ? (r() < 0.5 ? r() * 170 : WORLD_W - r() * 170) : r() * WORLD_W;
     const y = fieldTop + 52 + r() * (fieldH - 120);
     if (distToRoad(x, y) < 62) continue;
-    if (POND && Math.hypot((x - POND[0]) / 100, (y - POND[1]) / 62) < 1) continue;
-    if (SHRINES.some(([sx, sy]) => Math.hypot(x - sx, y - sy + 12) < 46)) continue;
+    if (POND && Math.hypot((x - POND.x) / 100, (y - POND.y) / 62) < 1) continue;
+    if (SHRINES.some(sh => Math.hypot(x - sh.x, y - sh.y + 12) < 46)) continue;
+    if (MAP.towerSlots.some(t => Math.hypot(x - t.x, y - t.y + 20) < 44 || Math.hypot(WORLD_W - x - t.x, WORLD_H - y - t.y - 20) < 44)) continue;
     if (!edge && r() < 0.62) continue;
     trees.push([x, y, 9 + r() * 7.5]);
   }
@@ -340,7 +356,7 @@ export function paintBackground(): HTMLCanvasElement {
 
   fortWalls(c, 1);
   fortWalls(c, 0);
-  for (const p of [1, 0] as PlayerId[]) for (let i = 0; i < 4; i++) { const q = towerPos(p, i); towerSlot(c, q.x, q.y); }
+  for (const p of [1, 0] as PlayerId[]) MAP.towerSlots.forEach((_, i) => { const q = towerPos(p, i); towerSlot(c, q.x, q.y, slotOnWall(i)); });
 
   // ---- Finish: film grain over everything and a soft vignette, so no surface is a flat colour.
   const n = document.createElement('canvas'); n.width = n.height = 96;
@@ -357,10 +373,10 @@ export function paintBackground(): HTMLCanvasElement {
 
 // ---------------------------------------------------------------- gate
 
-export function drawGate(c: Ctx, p: PlayerId, hpFrac: number, shake: number, clock: number): void {
+export function drawGate(c: Ctx, p: PlayerId, gx: number, hpFrac: number, shake: number, clock: number): void {
   const y = WALL_Y[p], t = TEAM[p];
   c.save();
-  c.translate(GATE_X + shake, y); c.scale(ART, ART);
+  c.translate(gx + shake, y); c.scale(ART, ART);
   // Arch.
   rr(c, -46, -40, 92, 76, 3); tex(c, '#E6D3B0', 'brick', -46, -40, 92, 76);
   for (let k = -2; k <= 2; k++) { c.beginPath(); c.rect(k * 19 - 6, -50, 12, 11); tex(c, '#EBD9B6', 'none', k * 19 - 6, -50, 12, 11, 1.6); }
@@ -387,7 +403,7 @@ export function drawGate(c: Ctx, p: PlayerId, hpFrac: number, shake: number, clo
 
 // ---------------------------------------------------------------- icons (used in the build ring and on buildings)
 
-export function drawIcon(c: Ctx, kind: BuildingType | TowerType | 'lane0' | 'lane1' | 'upgrade' | 'sell' | 'cancel', x: number, y: number, s: number): void {
+export function drawIcon(c: Ctx, kind: BuildingType | TowerType | 'lane0' | 'lane1' | 'rush' | 'upgrade' | 'sell' | 'cancel', x: number, y: number, s: number): void {
   c.save(); c.translate(x, y); c.scale(s, s); c.lineCap = 'round'; c.lineJoin = 'round';
   if (kind === 'barracks') {
     c.strokeStyle = '#E9E4D8'; c.lineWidth = 3.4; c.beginPath(); c.moveTo(-7, 8); c.lineTo(7, -8); c.moveTo(7, 8); c.lineTo(-7, -8); c.stroke();
@@ -419,6 +435,11 @@ export function drawIcon(c: Ctx, kind: BuildingType | TowerType | 'lane0' | 'lan
   } else if (kind === 'lane0' || kind === 'lane1') {
     c.strokeStyle = '#3A2616'; c.lineWidth = 2.5; c.beginPath(); c.moveTo(-6, 9); c.lineTo(-6, -10); c.stroke();
     c.fillStyle = LANE_COLORS[kind === 'lane0' ? 0 : 1]; c.beginPath(); c.moveTo(-6, -10); c.lineTo(9, -5); c.lineTo(-6, 0); c.closePath(); c.fill(); c.strokeStyle = '#3A2616'; c.lineWidth = 1.2; c.stroke();
+  } else if (kind === 'rush') {
+    c.fillStyle = '#F1C59A'; circle(c, -2, -6, 4); c.fill();
+    c.fillStyle = '#E9E4D8'; rr(c, -6, -2, 8, 10, 2); c.fill();
+    c.fillStyle = '#FFD23F'; circle(c, 6, 4, 5); c.fill(); c.strokeStyle = '#B88A12'; c.lineWidth = 1.2; c.stroke();
+    c.fillStyle = '#B88A12'; c.fillRect(5.3, 1.5, 1.4, 5); c.fillRect(3.5, 3.3, 5, 1.4);
   } else if (kind === 'upgrade') {
     c.fillStyle = '#7CE08A'; c.beginPath(); c.moveTo(0, -10); c.lineTo(9, 0); c.lineTo(4, 0); c.lineTo(4, 9); c.lineTo(-4, 9); c.lineTo(-4, 0); c.lineTo(-9, 0); c.closePath(); c.fill();
   } else if (kind === 'sell') {

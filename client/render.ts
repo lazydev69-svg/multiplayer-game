@@ -2,9 +2,10 @@
 // The renderer reads the game state and never changes it.
 
 import { BUILDINGS, BUILDING_ORDER, RULES, SPELLS, TOWERS, TOWER_ORDER, UNITS, BuildingType, SpellType, TowerType, UnitType } from '../sim/data';
-import { Building, GameEvent, GameState, PlayerId, Unit, dirOf, sellValue, suddenDeath, towerRange, towerUpgradeCost, upgradeCost } from '../sim/sim';
+import { posOf } from '../sim/maps';
+import { Building, GameEvent, GameState, PlayerId, Unit, rushCost, sellValue, suddenDeath, towerUpgradeCost, upgradeCost, whyNot } from '../sim/sim';
 import { INK, SOLDIER_H, SOLDIER_W, TEAM, drawBridge, drawBuilding, drawGate, drawIcon, drawSoldier, drawTower, paintBackground, rr } from './art';
-import { BRIDGE, GATE_X, LANE_COLORS, LANE_LEN, PLOT_R, POND, ROADS, WALL_Y, WORLD_H, WORLD_W, nearestRoad, plotPos, roadPoint, roadScale, towerPos } from './map';
+import { BRIDGES, LANE_COLORS, MAP, PLOT_R, POND, ROADS, WALL_Y, WORLD_H, WORLD_W, gatesOf, plotPos, towerPos } from './map';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -17,9 +18,9 @@ interface Decal { kind: 'crater' | 'frost' | 'heal' | 'shadow'; x: number; y: nu
 interface Corpse { type: UnitType; owner: PlayerId; x: number; y: number; flip: number; t: number }
 interface Floater { x: number; y: number; t: number; text: string; color: string; size: number }
 
-export interface RingItem { kind: BuildingType | TowerType | 'upgrade' | 'sell' | 'lane0' | 'lane1'; x: number; y: number; label: string; sub: string; enabled: boolean }
-/** The menu that opens on a plot or a tower slot. `range` (lane units) lights up the road a tower can reach. */
-export interface Ring { target: 'plot' | 'tower'; index: number; x: number; y: number; items: RingItem[]; title: string; range?: number }
+export interface RingItem { kind: BuildingType | TowerType | 'upgrade' | 'sell' | 'rush' | 'lane0' | 'lane1'; x: number; y: number; label: string; sub: string; enabled: boolean }
+/** The menu that opens on a plot or a tower slot. `range` draws that tower's reach as a circle around `rangeAt`. */
+export interface Ring { target: 'plot' | 'tower'; index: number; x: number; y: number; items: RingItem[]; title: string; range?: number; rangeAt?: { x: number; y: number } }
 
 const SPELL_COLOR: Record<SpellType, string> = { ulka: '#F2552C', amrit: '#3FB86B', hima: '#6CC8F2', vega: '#FFC93C' };
 const RING_R = 82;
@@ -102,19 +103,19 @@ export class Renderer {
 
   // ---------- sim events -> effects
 
-  private unitPos(u: { id: number; owner: PlayerId; lane: number }, x: number): { x: number; y: number; flip: number } {
-    const p = roadPoint(u.lane, x);
+  /** Where to draw a soldier that has walked `at` along its route: on the road, nudged sideways so a group spreads out. */
+  private unitPos(u: { id: number; owner: PlayerId; route: number }, at: number): { x: number; y: number; flip: number } {
+    const p = posOf(MAP, u.owner, u.route, at);
     const side = ((u.id * 37) % 5 - 2) * 6;
-    const fx = p.tx * dirOf(u.owner);
-    return { x: p.x - p.ty * side, y: p.y + p.tx * side, flip: Math.abs(fx) > 0.25 ? Math.sign(fx) : (u.owner === 0 ? 1 : -1) };
+    return { x: p.x - p.ty * side, y: p.y + p.tx * side, flip: Math.abs(p.tx) > 0.25 ? Math.sign(p.tx) : (u.owner === 0 ? 1 : -1) };
   }
 
   afterStep(s: GameState, events: GameEvent[]): void {
     this.prevX = this.curX;
     this.curX = new Map();
-    for (const u of s.units) this.curX.set(u.id, u.x);
+    for (const u of s.units) this.curX.set(u.id, u.s);
     const find = (id: number) => s.units.find(v => v.id === id);
-    const at = (id: number): { x: number; y: number; u: Unit } | null => { const u = find(id); if (!u) return null; const q = this.unitPos(u, u.x); return { x: q.x, y: q.y, u }; };
+    const at = (id: number): { x: number; y: number; u: Unit } | null => { const u = find(id); if (!u) return null; const q = this.unitPos(u, u.s); return { x: q.x, y: q.y, u }; };
 
     for (const e of events) {
       if (e.type === 'attack') {
@@ -124,7 +125,7 @@ export class Renderer {
         if (e.ranged) {
           const orb = a.u.type === 'tapasvi';
           // The shot leaves when the strike part of the animation plays, not at the wind-up.
-          this.shots.push({ kind: orb ? 'orb' : 'arrow', x0: a.x + (b.x > a.x ? 8 : -8), y0: a.y - (orb ? 36 : 18), x1: b.x, y1: b.y - 14, t: -ATTACK_ANIM * 0.35, life: orb ? 0.34 : 0.24, arc: orb ? 14 : 26, r: roadScale(UNITS[a.u.type].splash), level: a.u.level });
+          this.shots.push({ kind: orb ? 'orb' : 'arrow', x0: a.x + (b.x > a.x ? 8 : -8), y0: a.y - (orb ? 36 : 18), x1: b.x, y1: b.y - 14, t: -ATTACK_ANIM * 0.35, life: orb ? 0.34 : 0.24, arc: orb ? 14 : 26, r: UNITS[a.u.type].splash, level: a.u.level });
         } else {
           const mx = (a.x * 0.3 + b.x * 0.7), my = (a.y * 0.3 + b.y * 0.7) - 16;
           this.sparks(mx, my, a.u.type === 'gaja' ? 7 : 4, '#FFFFFF', a.u.type === 'gaja' ? 170 : 110);
@@ -141,24 +142,27 @@ export class Renderer {
         this.attackAt.set(e.from, this.clock);
         const victim = (1 - e.owner) as PlayerId;
         this.gateShake[victim] = 0.25;
-        const gx = GATE_X + rand(-24, 24), gy = WALL_Y[victim] + rand(-6, 22);
+        const hitter = at(e.from);
+        const gx = (hitter ? hitter.x : gatesOf(victim)[0]) + rand(-24, 24), gy = WALL_Y[victim] + rand(-6, 22);
         this.sparks(gx, gy, 5, '#FFE9B0', 130);
         this.emit(4, () => ({ x: gx, y: gy, vx: rand(-70, 70), vy: rand(-140, -50), g: 420, life: rand(0.4, 0.7), size: rand(3, 6), color: '#8A5A2B', shape: 'chip' as const, spin: rand(-12, 12) }));
       } else if (e.type === 'gateShot') {
         const b = at(e.to);
-        if (b) this.shots.push({ kind: 'arrow', x0: GATE_X + (e.to % 2 ? 62 : -62), y0: WALL_Y[e.owner] - 44, x1: b.x, y1: b.y - 14, t: 0, life: 0.26, arc: 30, r: 0, level: 1 });
+        const gxs = gatesOf(e.owner);
+        const gate = b ? gxs.reduce((best, g) => (Math.abs(g - b.x) < Math.abs(best - b.x) ? g : best), gxs[0]) : gxs[0];
+        if (b) this.shots.push({ kind: 'arrow', x0: gate + (e.to % 2 ? 50 : -50), y0: WALL_Y[e.owner] - 44, x1: b.x, y1: b.y - 14, t: 0, life: 0.26, arc: 30, r: 0, level: 1 });
       } else if (e.type === 'towerShot') {
         this.towerFired.set(`${e.owner}:${e.slot}`, this.clock);
         const b = at(e.to), o = towerPos(e.owner, e.slot);
         if (b) this.shots.push(e.tower === 'agni'
-          ? { kind: 'fire', x0: o.x, y0: o.y - 96, x1: b.x, y1: b.y - 8, t: 0, life: 0.36, arc: 46, r: roadScale(TOWERS.agni.splash, b.u.lane), level: 1 }
+          ? { kind: 'fire', x0: o.x, y0: o.y - 96, x1: b.x, y1: b.y - 8, t: 0, life: 0.36, arc: 46, r: TOWERS.agni.splash, level: 1 }
           : { kind: 'arrow', x0: o.x, y0: o.y - 80, x1: b.x, y1: b.y - 14, t: 0, life: 0.24, arc: 30, r: 0, level: 1 });
       } else if (e.type === 'towerBuilt' || e.type === 'towerUpgraded') {
         const o = towerPos(e.owner, e.slot);
         this.dust(o.x, o.y, 12, 'rgba(240,225,190,0.95)', 80);
         this.emit(10, i => { const a = (i / 10) * 6.28; return { x: o.x, y: o.y - 50, vx: Math.cos(a) * 80, vy: Math.sin(a) * 80 - 30, drag: 2, life: 0.7, size: rand(5, 8), color: '#FFD23F', shape: 'star' as const, spin: 8 }; });
       } else if (e.type === 'death') {
-        const q = this.unitPos(e, e.x);
+        const q = this.unitPos(e, e.s);
         this.corpses.push({ type: e.unit, owner: e.owner, x: q.x, y: q.y, flip: q.flip, t: 0 });
         this.dust(q.x, q.y - 4, e.unit === 'gaja' ? 12 : 6);
         if (e.unit === 'gaja') this.quake = Math.max(this.quake, 0.15);
@@ -169,8 +173,9 @@ export class Renderer {
         }
       } else if (e.type === 'spawn') {
         this.plotPop.set(`${e.owner}:${e.plot}`, this.clock);
-        const g = { x: GATE_X, y: WALL_Y[e.owner] };
-        this.dust(g.x, g.y, 4, 'rgba(230,210,170,0.8)', 30);
+        const born = at(e.id);
+        const g = born ?? { x: gatesOf(e.owner)[0], y: WALL_Y[e.owner] };
+        this.dust(g.x, g.y, e.rushed ? 12 : 4, 'rgba(230,210,170,0.8)', 30);
       } else if (e.type === 'built') {
         const q = plotPos(e.owner, e.plot);
         this.plotPop.set(`${e.owner}:${e.plot}`, this.clock);
@@ -182,8 +187,8 @@ export class Renderer {
         this.emit(1, () => ({ x: q.x, y: q.y - 30, life: 0.5, size: 10, grow: 160, color: '#FFD23F', shape: 'ring' as const }));
         this.emit(14, i => { const a = (i / 14) * 6.28; return { x: q.x, y: q.y - 34, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90 - 30, drag: 2, life: 0.7, size: rand(5, 9), color: '#FFD23F', shape: 'star' as const, spin: 8 }; });
       } else if (e.type === 'spell') {
-        const p = roadPoint(e.lane, e.x);
-        const r = roadScale(SPELLS[e.spell].radius, e.lane);
+        const p = { x: e.x, y: e.y };
+        const r = SPELLS[e.spell].radius;
         if (e.spell === 'ulka') {
           this.decals.push({ kind: 'shadow', x: p.x, y: p.y, r, t: 0, life: 0.45 });
           this.shots.push({ kind: 'meteor', x0: p.x + 240, y0: p.y - 520, x1: p.x, y1: p.y, t: 0, life: 0.45, arc: 0, r, level: e.level });
@@ -209,9 +214,11 @@ export class Renderer {
         this.gateFell[p] = this.clock;
         this.quake = 0.9; this.flash = 0.5;
         const y = WALL_Y[p];
-        this.dust(GATE_X, y + 10, 50, 'rgba(225,205,170,0.95)', 220);
-        this.emit(40, () => ({ x: GATE_X + rand(-40, 40), y: y + rand(-30, 20), vx: rand(-260, 260), vy: rand(-420, -120), g: 700, life: rand(0.8, 1.5), size: rand(5, 11), color: Math.random() < 0.5 ? '#8A5A2B' : '#DCC7A2', shape: 'chip' as const, spin: rand(-14, 14) }));
-        this.sparks(GATE_X, y, 30, '#FFD23F', 380);
+        for (const GX of gatesOf(p)) {
+        this.dust(GX, y + 10, 50, 'rgba(225,205,170,0.95)', 220);
+        this.emit(40, () => ({ x: GX + rand(-40, 40), y: y + rand(-30, 20), vx: rand(-260, 260), vy: rand(-420, -120), g: 700, life: rand(0.8, 1.5), size: rand(5, 11), color: Math.random() < 0.5 ? '#8A5A2B' : '#DCC7A2', shape: 'chip' as const, spin: rand(-14, 14) }));
+        this.sparks(GX, y, 30, '#FFD23F', 380);
+        }
       }
     }
   }
@@ -246,12 +253,12 @@ export class Renderer {
     return { f, cx: Math.max(reach + 6, Math.min(WORLD_W - reach - 6, q.x)), cy: Math.max(this.camY - this.offY + reach + 60 * f, Math.min(WORLD_H - reach - 22 * f, q.y - 14)) };
   }
 
-  /** Menu for one of my plots. `buildLane` is the lane a new building will send soldiers down. */
-  ringFor(s: GameState, me: PlayerId, plot: number, buildLane: number): Ring {
+  /** Menu for one of my plots. `buildRoute` is the road a new building here will send soldiers down. */
+  ringFor(s: GameState, me: PlayerId, plot: number, buildRoute: number): Ring {
     const b = s.players[me].plots[plot];
     const gold = s.players[me].gold;
     const { cx, cy, f } = this.ringCentre(plotPos(me, plot));
-    const multi = s.lanes.length > 1;
+    const multi = MAP.routes.length > 1;
     const items: RingItem[] = [];
     if (!b) {
       BUILDING_ORDER.forEach((kind, i) => {
@@ -259,17 +266,26 @@ export class Renderer {
         const cost = BUILDINGS[kind].cost;
         items.push({ kind, x: cx + Math.cos(a) * RING_R * f, y: cy + Math.sin(a) * RING_R * f, label: String(cost), sub: SHORT[kind], enabled: gold >= cost });
       });
-      if (multi) items.push({ kind: buildLane ? 'lane1' : 'lane0', x: cx, y: cy, label: `Road ${buildLane + 1}`, sub: 'tap to switch', enabled: true });
+      if (multi) items.push({ kind: buildRoute ? 'lane1' : 'lane0', x: cx, y: cy, label: `Road ${buildRoute + 1}`, sub: 'tap to switch', enabled: true });
       return { target: 'plot', index: plot, x: cx, y: cy, items, title: 'Build' };
     }
+    // A built building: its options fan out in an arc above it.
+    const opts: Omit<RingItem, 'x' | 'y'>[] = [];
     const up = upgradeCost(b);
-    items.push({ kind: 'upgrade', x: cx - 50 * f, y: cy - 52 * f, label: up === null ? 'MAX' : String(up), sub: 'Upgrade', enabled: up !== null && gold >= up && b.buildLeft <= 0 });
-    items.push({ kind: 'sell', x: cx + 50 * f, y: cy - 52 * f, label: '+' + sellValue(b), sub: 'Sell', enabled: true });
-    if (multi && BUILDINGS[b.type].unit) items.push({ kind: b.lane ? 'lane1' : 'lane0', x: cx, y: cy - 110 * f, label: `Road ${b.lane + 1}`, sub: 'tap to switch', enabled: true });
+    opts.push({ kind: 'upgrade', label: up === null ? 'MAX' : String(up), sub: 'Upgrade', enabled: up !== null && gold >= up && b.buildLeft <= 0 });
+    const rush = rushCost(b);
+    if (rush !== null) opts.push({ kind: 'rush', label: String(rush), sub: 'Extra unit', enabled: whyNot(s, me, { type: 'rush', plot }) === null });
+    if (multi && BUILDINGS[b.type].unit) opts.push({ kind: b.route ? 'lane1' : 'lane0', label: `Road ${b.route + 1}`, sub: 'switch road', enabled: true });
+    opts.push({ kind: 'sell', label: '+' + sellValue(b), sub: 'Sell', enabled: true });
+    const spread = opts.length > 3 ? 2.3 : opts.length > 2 ? 1.8 : 1.2;
+    opts.forEach((o, i) => {
+      const a = -Math.PI / 2 + (opts.length === 1 ? 0 : (i / (opts.length - 1) - 0.5) * spread);
+      items.push({ ...o, x: cx + Math.cos(a) * 92 * f, y: cy + Math.sin(a) * 92 * f + 30 * f });
+    });
     return { target: 'plot', index: plot, x: cx, y: cy, items, title: `${BUILDINGS[b.type].name}  Lv ${b.level}` };
   }
 
-  /** Menu for one of my tower slots on the wall. */
+  /** Menu for one of my tower slots. It also shows the circle that tower can reach. */
   towerRingFor(s: GameState, me: PlayerId, slot: number): Ring {
     const t = s.players[me].towers[slot];
     const gold = s.players[me].gold;
@@ -281,12 +297,12 @@ export class Renderer {
         const cost = TOWERS[kind].cost;
         items.push({ kind, x: cx + (i ? 50 : -50) * f, y: cy - 52 * f, label: String(cost), sub: kind === 'watch' ? 'Archers' : 'Fire', enabled: gold >= cost });
       });
-      return { target: 'tower', index: slot, x: cx, y: cy, items, title: 'Build a tower', range: TOWERS.watch.range + RULES.towerSlotReach[slot] };
+      return { target: 'tower', index: slot, x: cx, y: cy, items, title: 'Build a tower', range: TOWERS.watch.range, rangeAt: q };
     }
     const up = towerUpgradeCost(t);
     items.push({ kind: 'upgrade', x: cx - 50 * f, y: cy - 52 * f, label: up === null ? 'MAX' : String(up), sub: 'Upgrade', enabled: up !== null && gold >= up && t.buildLeft <= 0 });
     items.push({ kind: 'sell', x: cx + 50 * f, y: cy - 52 * f, label: '+' + sellValue(t), sub: 'Sell', enabled: true });
-    return { target: 'tower', index: slot, x: cx, y: cy, items, title: `${TOWERS[t.type].name}  Lv ${t.level}`, range: towerRange(t, slot) };
+    return { target: 'tower', index: slot, x: cx, y: cy, items, title: `${TOWERS[t.type].name}  Lv ${t.level}`, range: TOWERS[t.type].range, rangeAt: q };
   }
 
   hitRing(ring: Ring, x: number, y: number): RingItem | null {
@@ -321,7 +337,7 @@ export class Renderer {
       c.restore();
     }
     if (!wheel) {
-      const ty = ring.y - (ring.items.length > 2 ? 156 : 96) * f;
+      const ty = ring.y - 108 * f;
       c.font = `800 ${14 * f}px system-ui, sans-serif`;
       c.strokeStyle = INK; c.lineWidth = 4 * f; c.strokeText(ring.title, ring.x, ty);
       c.fillStyle = '#FFFFFF'; c.fillText(ring.title, ring.x, ty);
@@ -358,21 +374,20 @@ export class Renderer {
       this.gateShake[p] = Math.max(0, this.gateShake[p] - dt);
       const pl = s.players[p];
       pl.plots.forEach((b, i) => { if (b) this.drawPlot(c, b, p, i, dt); });
-      drawGate(c, p, pl.gateHp / RULES.gateHp, this.gateShake[p] > 0 ? Math.sin(this.clock * 90) * 3 : 0, this.clock);
+      for (const gx of gatesOf(p)) drawGate(c, p, gx, pl.gateHp / RULES.gateHp, this.gateShake[p] > 0 ? Math.sin(this.clock * 90) * 3 : 0, this.clock);
       // A badly damaged gate smokes.
       const frac = pl.gateHp / RULES.gateHp;
-      if (frac < 0.5 && dt > 0 && Math.random() < (0.5 - frac) * 0.9) this.emit(1, () => ({ x: GATE_X + rand(-30, 30), y: WALL_Y[p] - 20, vx: rand(-10, 10), vy: rand(-60, -30), life: rand(0.8, 1.4), size: rand(7, 12), grow: 14, color: frac < 0.2 ? 'rgba(40,35,35,0.6)' : 'rgba(110,100,95,0.45)' }));
+      if (frac < 0.5 && dt > 0 && Math.random() < (0.5 - frac) * 0.9) this.emit(1, () => ({ x: gatesOf(p)[Math.floor(rand(0, gatesOf(p).length))] + rand(-30, 30), y: WALL_Y[p] - 20, vx: rand(-10, 10), vy: rand(-60, -30), life: rand(0.8, 1.4), size: rand(7, 12), grow: 14, color: frac < 0.2 ? 'rgba(40,35,35,0.6)' : 'rgba(110,100,95,0.45)' }));
     }
 
-    // A tower menu lights up the stretch of every road that tower can reach.
-    if (ring && ring.range) {
-      c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
-      for (let lane = 0; lane < ROADS.length; lane++) {
-        c.beginPath();
-        for (let d = 0; d <= ring.range; d += 8) { const q2 = roadPoint(lane, me === 0 ? d : LANE_LEN[lane] - d); if (d === 0) c.moveTo(q2.x, q2.y); else c.lineTo(q2.x, q2.y); }
-        c.strokeStyle = 'rgba(255,90,60,0.32)'; c.lineWidth = 56; c.stroke();
-        c.strokeStyle = 'rgba(255,255,255,0.75)'; c.lineWidth = 2.5; c.setLineDash([8, 8]); c.lineDashOffset = -this.clock * 30; c.stroke(); c.setLineDash([]);
-      }
+    // A tower menu shows that tower's reach: a circle around it. Anything inside gets shot.
+    if (ring && ring.range && ring.rangeAt) {
+      const { x: rx, y: ry } = ring.rangeAt;
+      c.save();
+      c.fillStyle = 'rgba(255,150,40,0.16)'; c.beginPath(); c.arc(rx, ry, ring.range, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = 'rgba(255,170,50,0.95)'; c.lineWidth = 5; c.beginPath(); c.arc(rx, ry, ring.range, 0, Math.PI * 2); c.stroke();
+      c.strokeStyle = 'rgba(255,255,255,0.8)'; c.lineWidth = 2; c.setLineDash([10, 9]); c.lineDashOffset = -this.clock * 30;
+      c.beginPath(); c.arc(rx, ry, ring.range - 5, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
       c.restore();
     }
 
@@ -388,34 +403,32 @@ export class Renderer {
     }
 
     if (aim) {
-      const near = nearestRoad(aim.x, aim.y);
-      const p = roadPoint(near.lane, near.s);
-      const r = roadScale(SPELLS[aim.spell].radius, near.lane);
-      const pulse = 1 + Math.sin(this.clock * 8) * 0.04;
-      c.fillStyle = SPELL_COLOR[aim.spell]; c.globalAlpha = 0.28; c.beginPath(); c.ellipse(p.x, p.y, r * pulse, r * 0.62 * pulse, 0, 0, Math.PI * 2); c.fill();
+      const r = SPELLS[aim.spell].radius;
+      const pulse = 1 + Math.sin(this.clock * 8) * 0.03;
+      c.fillStyle = SPELL_COLOR[aim.spell]; c.globalAlpha = 0.26; c.beginPath(); c.arc(aim.x, aim.y, r * pulse, 0, Math.PI * 2); c.fill();
       c.globalAlpha = 0.95; c.strokeStyle = SPELL_COLOR[aim.spell]; c.lineWidth = 3; c.setLineDash([10, 8]); c.lineDashOffset = -this.clock * 40;
-      c.beginPath(); c.ellipse(p.x, p.y, r * pulse, r * 0.62 * pulse, 0, 0, Math.PI * 2); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
+      c.beginPath(); c.arc(aim.x, aim.y, r * pulse, 0, Math.PI * 2); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
     }
 
-    if (s.players[me].hold) this.drawRally(c, me);
+    for (const p of [0, 1] as PlayerId[]) if (s.players[p].hold && p === me) this.drawRally(c, me);
 
     // Fallen soldiers, then the living, furthest from the camera first.
     this.drawCorpses(c, dt);
     const list = s.units.map(u => {
-      const prev = this.prevX.get(u.id) ?? u.x;
-      const x = prev + (u.x - prev) * alpha;
-      return { u, q: this.unitPos(u, x), moving: Math.abs(u.x - prev) > 0.01 };
+      const prev = this.prevX.get(u.id) ?? u.s;
+      const at = prev + (u.s - prev) * alpha;
+      return { u, q: this.unitPos(u, at), moving: Math.abs(u.s - prev) > 0.01 };
     }).sort((a, b) => a.q.y - b.q.y);
     // Where lanes cross, soldiers on the lower road pass under the bridge deck: draw them first,
     // then the deck, then everyone else.
-    const under = (e: { u: Unit; q: { x: number; y: number } }) => BRIDGE !== null && e.u.lane === BRIDGE.under && Math.hypot(e.q.x - BRIDGE.x, e.q.y - BRIDGE.y) < 78;
+    const under = (e: { u: Unit; q: { x: number; y: number } }) => !e.u.up && BRIDGES.some(b => Math.hypot(e.q.x - b.x, e.q.y - b.y) < 80);
     for (const pass of [0, 1]) {
       for (const e of list) {
         if (under(e) !== (pass === 0)) continue;
         if (e.q.y < viewTop - 80 || e.q.y > viewTop + this.viewH + 110) continue;
         this.drawUnit(c, e.u, e.q.x, e.q.y, e.q.flip, e.moving);
       }
-      if (pass === 0 && BRIDGE) drawBridge(c);
+      if (pass === 0) for (const b of BRIDGES) drawBridge(c, b);
     }
 
     // Defence towers stand on the wall, in front of anything on the road behind them.
@@ -452,7 +465,11 @@ export class Renderer {
 
   /** While holding, a banner marks where the army gathers. */
   private drawRally(c: Ctx, me: PlayerId): void {
-    const p = roadPoint(0, me === 0 ? RULES.rallyX : LANE_LEN[0] - RULES.rallyX);
+    const seen = new Set<number>();
+    for (const route of MAP.routes) {
+    if (seen.has(route.gate)) continue;
+    seen.add(route.gate);
+    const p = posOf(MAP, me, MAP.routes.indexOf(route), RULES.rallyX);
     const k = 0.5 + 0.5 * Math.sin(this.clock * 5);
     c.save(); c.translate(p.x + 34, p.y);
     c.strokeStyle = `rgba(255,201,60,${0.5 + k * 0.4})`; c.lineWidth = 3; c.setLineDash([8, 6]); c.lineDashOffset = -this.clock * 30;
@@ -463,6 +480,7 @@ export class Renderer {
     c.beginPath(); c.moveTo(0, -46); c.quadraticCurveTo(14, -48 + w, 26, -42 + w); c.lineTo(18, -36 + w * 0.5); c.lineTo(26, -30 - w * 0.3); c.quadraticCurveTo(12, -30, 0, -28); c.closePath();
     c.fillStyle = TEAM[me].main; c.fill(); c.lineWidth = 2; c.strokeStyle = INK; c.stroke();
     c.restore();
+    }
   }
 
   private drawAmbient(c: Ctx): void {
@@ -477,7 +495,7 @@ export class Renderer {
     for (let i = 0; i < 4; i++) {
       const ph = (this.clock * 0.5 + i * 0.27) % 1;
       if (!POND) break;
-      const x = POND[0] - 50 + i * 26 + ph * 14, y = POND[1] - 22 + (i % 2) * 22;
+      const x = POND.x - 50 + i * 26 + ph * 14, y = POND.y - 22 + (i % 2) * 22;
       c.globalAlpha = Math.sin(ph * Math.PI);
       c.beginPath(); c.moveTo(x, y); c.lineTo(x + 14, y); c.stroke();
     }
@@ -537,7 +555,7 @@ export class Renderer {
     if (b.buildLeft <= 0 && b.type === 'mine' && dt > 0 && Math.random() < 0.04) this.emit(1, () => ({ x: o.x + 32, y: o.y + 2, vx: rand(-15, 15), vy: -90, g: 220, life: 0.7, size: 6, color: '#FFD23F', shape: 'star' as const, spin: 8 }));
     if (ROADS.length > 1 && def.unit) {
       c.strokeStyle = INK; c.lineWidth = 2; c.beginPath(); c.moveTo(o.x + 30, o.y + 14); c.lineTo(o.x + 30, o.y - 12); c.stroke();
-      c.beginPath(); c.moveTo(o.x + 30, o.y - 12); c.lineTo(o.x + 44, o.y - 7); c.lineTo(o.x + 30, o.y - 2); c.closePath(); c.fillStyle = LANE_COLORS[b.lane] ?? LANE_COLORS[0]; c.fill(); c.lineWidth = 1.3; c.stroke();
+      c.beginPath(); c.moveTo(o.x + 30, o.y - 12); c.lineTo(o.x + 44, o.y - 7); c.lineTo(o.x + 30, o.y - 2); c.closePath(); c.fillStyle = LANE_COLORS[b.route] ?? LANE_COLORS[0]; c.fill(); c.lineWidth = 1.3; c.stroke();
     }
     let frac = -1, color = '#FFD23F';
     if (b.buildLeft > 0) frac = rise;
@@ -695,7 +713,7 @@ export class Renderer {
     mc.drawImage(this.bg, 0, 0, w, h);
     const k = h / WORLD_H;
     for (const u of s.units) {
-      const p = roadPoint(u.lane, u.x);
+      const p = u;
       mc.fillStyle = TEAM[u.owner].main; mc.strokeStyle = '#FFFFFF'; mc.lineWidth = 0.8;
       mc.beginPath(); mc.arc(p.x * k, p.y * k, 2.6, 0, Math.PI * 2); mc.fill(); mc.stroke();
     }

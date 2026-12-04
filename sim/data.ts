@@ -3,7 +3,6 @@
 export type UnitType = 'sainik' | 'dhanvi' | 'ashva' | 'tapasvi' | 'gaja';
 export type BuildingType = 'barracks' | 'archery' | 'stable' | 'ashram' | 'gajshala' | 'mine';
 export type TowerType = 'watch' | 'agni';
-export type MapId = 'rajpath' | 'doraha' | 'setu';
 export type SpellType = 'ulka' | 'amrit' | 'hima' | 'vega';
 
 export interface UnitDef {
@@ -52,21 +51,13 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
 
 export interface TowerDef { name: string; role: string; cost: number; damage: number; interval: number; range: number; splash: number; upgradeCosts: number[] }
 
-// Defence towers are built on the fort wall. They shoot enemies near the gate, on any lane.
+// Defence towers stand on the wall or out in the field. `range` is a circle around the tower:
+// anything inside it gets shot, whichever road it is on.
 export const TOWERS: Record<TowerType, TowerDef> = {
-  watch: { name: 'Prahari Burj', role: 'Archer tower: fast, long range', cost: 110, damage: 10, interval: 0.75, range: 175, splash: 0,  upgradeCosts: [90, 150] },
-  agni:  { name: 'Agni Burj',    role: 'Fire tower: splash damage',      cost: 180, damage: 22, interval: 1.7, range: 140, splash: 38, upgradeCosts: [140, 220] },
+  watch: { name: 'Prahari Burj', role: 'Archer tower: fast, long range', cost: 110, damage: 10, interval: 0.75, range: 200, splash: 0,  upgradeCosts: [90, 150] },
+  agni:  { name: 'Agni Burj',    role: 'Fire tower: splash damage',      cost: 180, damage: 22, interval: 1.7, range: 165, splash: 38, upgradeCosts: [140, 220] },
 };
 export const TOWER_ORDER: TowerType[] = ['watch', 'agni'];
-
-// A map is a set of lanes. Each lane is its own road from gate to gate with its own length;
-// soldiers on different lanes never meet, even where the roads cross on a bridge.
-export const MAPS: Record<MapId, { name: string; blurb: string; lanes: number[] }> = {
-  rajpath: { name: 'Rajpath', blurb: 'One winding road',           lanes: [1000] },
-  doraha:  { name: 'Do Raha', blurb: 'Two roads, split your army', lanes: [1080, 1080] },
-  setu:    { name: 'Setu',    blurb: 'Two roads cross at a bridge', lanes: [1200, 1200] },
-};
-export const MAP_ORDER: MapId[] = ['rajpath', 'doraha', 'setu'];
 
 export const BUILDING_ORDER: BuildingType[] = ['barracks', 'archery', 'stable', 'ashram', 'gajshala', 'mine'];
 
@@ -93,10 +84,8 @@ export const RULES = {
   levelSpawnFactor: [1, 0.75, 0.55],   // spawn interval multiplier by building level
   levelStatFactor: [1, 1.15, 1.3],     // hp and damage multiplier of soldiers by building level
   levelIncomeFactor: [1, 1.8, 2.6],    // mine income multiplier by level
-  gateArchers: { damage: 9, interval: 1.1, range: 110 },   // weak on purpose: real defence comes from towers
-  towerSlots: 4,
+  gateArchers: { damage: 9, interval: 1.1, range: 130 },   // weak on purpose: real defence comes from towers
   towerLevelFactor: [1, 1.35, 1.7],   // tower damage multiplier by level
-  towerSlotReach: [-35, 0, 0, -35],   // outer slots sit further from the gate, so they reach less road
   spellUpCosts: [150, 260],          // gold to take a spell to level 2, then level 3
   spellPower: [1, 1.4, 1.8],          // damage, heal and frost duration multiplier by spell level
   spellCdFactor: [1, 0.85, 0.7],      // cooldown multiplier by spell level
@@ -104,6 +93,8 @@ export const RULES = {
   spellFirstReady: 12,      // seconds into the match before any spell can be cast
   slowFactor: 0.5,
   hasteFactor: 1.6,         // move and attack speed multiplier while hasted
+  rushCostFactor: 0.55,     // "buy extra unit": share of the building's price for one soldier right now
+  rushCooldown: 4,          // seconds before the same building can sell another
   rallyX: 80,               // while holding, new soldiers wait this far outside their own gate
   suddenDeathAt: 360,       // seconds; from here gates crumble and their archers stop shooting
   suddenDeathDrain: 0.01,   // share of max gate HP lost per second
