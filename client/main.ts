@@ -5,10 +5,10 @@
 // against the computer. Online play adds a second driver that sends commands to the server and
 // receives states, and nothing else in this file has to change.
 
-import { RULES, SPELLS, SPELL_ORDER, SpellType } from '../sim/data';
+import { MAPS, MAP_ORDER, MapId, RULES, SPELLS, SPELL_ORDER, SpellType } from '../sim/data';
 import { Bot, Difficulty, createBot } from '../sim/bot';
 import { GameEvent, GameState, Input, PlayerId, createGame, incomeOf, spellCooldown, spellUpCost, step, suddenDeath } from '../sim/sim';
-import { PLOT_R, WALL_Y, WORLD_H, WORLD_W, nearestRoad, plotPos } from './map';
+import { PLOT_R, WALL_Y, WORLD_H, WORLD_W, nearestRoad, plotPos, setMap, towerPos } from './map';
 import { Renderer, Ring } from './render';
 
 interface Driver {
@@ -21,11 +21,11 @@ interface Driver {
 
 class LocalDriver implements Driver {
   readonly me: PlayerId = 0;
-  state = createGame();
+  state: GameState;
   private pending: Input[] = [];
   private acc = 0;
   private bot: Bot;
-  constructor(difficulty: Difficulty) { this.bot = createBot(1, difficulty, (Date.now() % 100000) + 1); }
+  constructor(difficulty: Difficulty, map: MapId) { this.state = createGame(map); this.bot = createBot(1, difficulty, (Date.now() % 100000) + 1); }
   send(input: Input): void { this.pending.push(input); }
   advance(dt: number, onStep: (events: GameEvent[]) => void): number {
     const stepLen = 1 / RULES.tickRate;
@@ -49,6 +49,8 @@ const renderer = new Renderer(ctx, canvas);
 
 let driver: Driver | null = null;
 let difficulty: Difficulty = 'normal';
+let mapChoice: MapId = 'rajpath';
+let buildLane = 0;   // the road new buildings send their soldiers down
 let armed: SpellType | null = null;
 let ring: Ring | null = null;
 let aim = { x: WORLD_W / 2, y: WORLD_H / 2 };
@@ -132,7 +134,7 @@ function tap(p: { x: number; y: number }): void {
   const s = driver.state, me = driver.me;
   if (armed) {
     const near = nearestRoad(p.x, p.y);
-    if (near.dist < 130) { driver.send({ type: 'spell', spell: armed, x: near.s }); disarm(); }
+    if (near.dist < 130) { driver.send({ type: 'spell', spell: armed, lane: near.lane, x: near.s }); disarm(); }
     else disarm();
     return;
   }
@@ -140,19 +142,35 @@ function tap(p: { x: number; y: number }): void {
     const it = renderer.hitRing(ring, p.x, p.y);
     if (it) {
       if (!it.enabled) return;
-      if (it.kind === 'upgrade') driver.send({ type: 'upgrade', plot: ring.plot });
-      else if (it.kind === 'sell') driver.send({ type: 'sell', plot: ring.plot });
-      else { driver.send({ type: 'build', plot: ring.plot, building: it.kind }); everBuilt = true; stats.built++; }
+      const i = ring.index;
+      if (it.kind === 'lane0' || it.kind === 'lane1') {
+        // Switch road: for a finished building it re-routes its soldiers, for an empty plot it sets where the next one sends them.
+        const next = ((it.kind === 'lane0' ? 0 : 1) + 1) % s.lanes.length;
+        if (s.players[me].plots[i]) driver.send({ type: 'lane', plot: i, lane: next });
+        buildLane = next;
+        return;   // keep the menu open
+      }
+      if (ring.target === 'tower') {
+        if (it.kind === 'upgrade') driver.send({ type: 'towerUp', slot: i });
+        else if (it.kind === 'sell') driver.send({ type: 'towerSell', slot: i });
+        else if (it.kind === 'watch' || it.kind === 'agni') { driver.send({ type: 'tower', slot: i, tower: it.kind }); everBuilt = true; stats.built++; }
+      } else if (it.kind === 'upgrade') driver.send({ type: 'upgrade', plot: i });
+      else if (it.kind === 'sell') driver.send({ type: 'sell', plot: i });
+      else if (it.kind !== 'watch' && it.kind !== 'agni') { driver.send({ type: 'build', plot: i, building: it.kind, lane: buildLane }); everBuilt = true; stats.built++; }
       ring = null;
       return;
     }
     ring = null;
   }
+  for (let i = 0; i < RULES.towerSlots; i++) {
+    const q = towerPos(me, i);
+    if (Math.abs(p.x - q.x) < 30 && p.y > q.y - 110 && p.y < q.y + 30) { ring = renderer.towerRingFor(s, me, i); return; }
+  }
   for (let i = 0; i < RULES.plots; i++) {
     const q = plotPos(me, i);
     const built = s.players[me].plots[i] !== null;
     const hit = built ? Math.abs(p.x - q.x) < 44 && p.y > q.y - 78 && p.y < q.y + 24 : Math.hypot(p.x - q.x, (p.y - q.y) / 0.7) < PLOT_R + 8;
-    if (hit) { ring = renderer.ringFor(s, me, i); return; }
+    if (hit) { ring = renderer.ringFor(s, me, i, buildLane); return; }
   }
 }
 
@@ -183,14 +201,16 @@ function show(id: 'menu' | 'result' | null): void {
 }
 
 function start(): void {
-  driver = new LocalDriver(difficulty);
+  driver = new LocalDriver(difficulty, mapChoice);
+  setMap(mapChoice, driver.state.lanes); renderer.repaint();
+  buildLane = 0;
   renderer.reset(); resize();
   disarm(); ring = null;
   paused = false; speed = 1; $('speed').textContent = '▶▶'; $('speed').classList.remove('on');
   everBuilt = false; resultShown = false; endedAt = -1;
   holding = false; paintHold();
   stats.built = stats.trained = stats.destroyed = stats.lost = 0;
-  hint('Tap a glowing plot inside your fort to build');
+  hint(driver.state.lanes.length > 1 ? 'Build on a plot. Two roads here: pick a road in the build menu' : 'Tap a glowing plot inside your fort to build');
   show(null);
 }
 
@@ -213,6 +233,19 @@ function togglePause(): void {
   $('pause').textContent = paused ? '▶' : 'II';
 }
 
+MAP_ORDER.forEach(id => {
+  const b = document.createElement('button');
+  b.className = 'pill map' + (id === mapChoice ? ' on' : '');
+  b.innerHTML = `${MAPS[id].name}<small>${MAPS[id].blurb}</small>`;
+  b.addEventListener('click', () => {
+    mapChoice = id;
+    document.querySelectorAll('.pill.map').forEach(o => o.classList.toggle('on', o === b));
+    // Show the chosen map behind the menu.
+    setMap(id, MAPS[id].lanes); renderer.repaint(); idle = createGame(id);
+  });
+  $('maps').appendChild(b);
+});
+
 document.querySelectorAll<HTMLButtonElement>('[data-diff]').forEach(b => {
   b.addEventListener('click', () => {
     difficulty = b.dataset.diff as Difficulty;
@@ -222,6 +255,7 @@ document.querySelectorAll<HTMLButtonElement>('[data-diff]').forEach(b => {
 $('play').addEventListener('click', start);
 $('rematch').addEventListener('click', start);
 $('tomenu').addEventListener('click', () => { driver = null; show('menu'); });
+$('nextmap').addEventListener('click', () => { mapChoice = MAP_ORDER[(MAP_ORDER.indexOf(mapChoice) + 1) % MAP_ORDER.length]; document.querySelectorAll('.pill.map').forEach((o, i) => o.classList.toggle('on', MAP_ORDER[i] === mapChoice)); start(); });
 $('quit').addEventListener('click', () => { driver = null; show('menu'); });
 $('pause').addEventListener('click', togglePause);
 $('hold').addEventListener('click', toggleHold);
@@ -280,7 +314,7 @@ function updateHud(s: GameState, me: PlayerId): void {
     b.up.disabled = cost === null || pl.gold < cost;
     b.cost.textContent = cost === null ? '' : String(cost);
   }
-  if (everBuilt && !armed && $('hint').textContent?.startsWith('Tap a glowing')) hint('');
+  if (everBuilt && !armed && /^(Tap a glowing|Build on a plot)/.test($('hint').textContent ?? '')) hint('');
   if (suddenDeath(s) && !armed && !$('hint').textContent) hint('Pralay! Both gates are crumbling');
 }
 
@@ -291,7 +325,7 @@ function frame(now: number): void {
   if (d) {
     let alpha = 1;
     if (!paused) alpha = d.advance(dt * speed, ev => onStep(d, ev));
-    if (ring) ring = renderer.ringFor(d.state, d.me, ring.plot);   // keep costs and greying live
+    if (ring) ring = ring.target === 'tower' ? renderer.towerRingFor(d.state, d.me, ring.index) : renderer.ringFor(d.state, d.me, ring.index, buildLane);   // keep costs live
     renderer.draw(d.state, alpha, paused ? 0 : dt, d.me, ring, armed ? { spell: armed, x: aim.x, y: aim.y } : null, !everBuilt);
     if (!$('minibox').hidden) renderer.drawMinimap(miniCtx, mini.width, mini.height, d.state);
     updateHud(d.state, d.me);
@@ -311,7 +345,7 @@ function frame(now: number): void {
 }
 
 let idleDir = -1;
-const idle = createGame();
+let idle = createGame();
 mini.width = 90; mini.height = 170;
 resize();
 show('menu');

@@ -36,6 +36,13 @@ npm run balance    # computer-vs-computer win rates and counter table
 | Gaj Shala | Gaja, war elephant, double damage to gates | Archers | Most things in equal number |
 | Khadan | Nothing: a gold mine | | |
 
+## Maps, lanes and towers
+
+- Three maps: **Rajpath** (one road), **Do Raha** (two separate roads), **Setu** (two roads that cross at a bridge).
+- Soldiers on different roads never meet, even at the bridge: one road passes under the other.
+- Every troop building sends its soldiers down one road. The flag in its menu switches the road.
+- Four platforms on your wall take defence towers: **Prahari Burj** (fast archers, long reach) and **Agni Burj** (fire, splash damage). Each upgrades to level 3. A tower's menu lights up the stretch of road it covers.
+
 ## How the code is laid out
 
 ```
@@ -44,7 +51,7 @@ sim/      The rules. Pure, deterministic, no graphics, no network.
   sim.ts    createGame() and step(state, inputs): one tick of the match.
   bot.ts    The computer player. It only issues the same commands a human can.
 client/   The browser game.
-  map.ts    Where the road, forts and plots sit on screen. A new map is new numbers here.
+  map.ts    Where each map's lanes, forts, plots and tower slots sit on screen. A new map is new numbers here.
   art.ts    All drawing: background, forts, buildings, soldiers, icons.
   render.ts Camera, effects, build ring, minimap.
   main.ts   Menu, input, game loop.
@@ -59,6 +66,7 @@ build, upgrade, sell, cast spell.
 
 ## Next
 
+1. Progression: coins, unlocking troops, towers and spells, a campaign.
 1. Online 1v1: Node server with rooms and room codes, the top player sees the map flipped.
 2. Sound, more spell and death effects, building animations.
 3. Campaign map, coins and an upgrade shop between matches.

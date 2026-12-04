@@ -1,24 +1,25 @@
 // Draws one frame: the map, forts, buildings, soldiers, effects, the build ring and the minimap.
 // The renderer reads the game state and never changes it.
 
-import { BUILDINGS, BUILDING_ORDER, RULES, SPELLS, UNITS, BuildingType, SpellType, UnitType } from '../sim/data';
-import { Building, GameEvent, GameState, PlayerId, Unit, dirOf, sellValue, suddenDeath, upgradeCost } from '../sim/sim';
-import { INK, SOLDIER_H, SOLDIER_W, TEAM, drawBuilding, drawGate, drawIcon, drawSoldier, paintBackground, rr } from './art';
-import { GATE_X, PLOT_R, WALL_Y, WORLD_H, WORLD_W, nearestRoad, plotPos, roadPoint, roadScale } from './map';
+import { BUILDINGS, BUILDING_ORDER, RULES, SPELLS, TOWERS, TOWER_ORDER, UNITS, BuildingType, SpellType, TowerType, UnitType } from '../sim/data';
+import { Building, GameEvent, GameState, PlayerId, Unit, dirOf, sellValue, suddenDeath, towerRange, towerUpgradeCost, upgradeCost } from '../sim/sim';
+import { INK, SOLDIER_H, SOLDIER_W, TEAM, drawBridge, drawBuilding, drawGate, drawIcon, drawSoldier, drawTower, paintBackground, rr } from './art';
+import { BRIDGE, GATE_X, LANE_COLORS, LANE_LEN, PLOT_R, POND, ROADS, WALL_Y, WORLD_H, WORLD_W, nearestRoad, plotPos, roadPoint, roadScale, towerPos } from './map';
 
 type Ctx = CanvasRenderingContext2D;
 
 // A particle is one small moving shape. Almost every effect is a burst of these.
 interface Particle { x: number; y: number; vx: number; vy: number; g: number; drag: number; t: number; life: number; size: number; grow: number; color: string; shape: 'dot' | 'spark' | 'plus' | 'flake' | 'chip' | 'ring' | 'star' | 'slash' | 'chevron'; rot: number; spin: number }
 // A projectile flies from a to b in an arc and then triggers its impact.
-interface Shot { kind: 'arrow' | 'orb' | 'meteor'; x0: number; y0: number; x1: number; y1: number; t: number; life: number; arc: number; r: number; level: number }
+interface Shot { kind: 'arrow' | 'orb' | 'meteor' | 'fire'; x0: number; y0: number; x1: number; y1: number; t: number; life: number; arc: number; r: number; level: number }
 // A decal sits on the ground under the soldiers for a while (crater, frost, healing circle).
 interface Decal { kind: 'crater' | 'frost' | 'heal' | 'shadow'; x: number; y: number; r: number; t: number; life: number }
 interface Corpse { type: UnitType; owner: PlayerId; x: number; y: number; flip: number; t: number }
 interface Floater { x: number; y: number; t: number; text: string; color: string; size: number }
 
-export interface RingItem { kind: BuildingType | 'upgrade' | 'sell'; x: number; y: number; label: string; sub: string; enabled: boolean }
-export interface Ring { plot: number; x: number; y: number; items: RingItem[]; title: string }
+export interface RingItem { kind: BuildingType | TowerType | 'upgrade' | 'sell' | 'lane0' | 'lane1'; x: number; y: number; label: string; sub: string; enabled: boolean }
+/** The menu that opens on a plot or a tower slot. `range` (lane units) lights up the road a tower can reach. */
+export interface Ring { target: 'plot' | 'tower'; index: number; x: number; y: number; items: RingItem[]; title: string; range?: number }
 
 const SPELL_COLOR: Record<SpellType, string> = { ulka: '#F2552C', amrit: '#3FB86B', hima: '#6CC8F2', vega: '#FFC93C' };
 const RING_R = 82;
@@ -40,6 +41,7 @@ export class Renderer {
   private attackAt = new Map<number, number>();
   private hurtAt = new Map<number, number>();
   private plotPop = new Map<string, number>();     // "owner:plot" -> time of last spawn/upgrade
+  private towerFired = new Map<string, number>();  // "owner:slot" -> time of last shot
   private gateShake = [0, 0];
   private gateFell: [number, number] = [-1, -1];   // clock time each gate collapsed
   private quake = 0;
@@ -60,9 +62,12 @@ export class Renderer {
     this.bg = paintBackground();
   }
 
+  /** Call after map.setMap(): repaints the background for the new map. */
+  repaint(): void { this.bg = paintBackground(); }
+
   reset(): void {
     this.parts = []; this.shots = []; this.decals = []; this.corpses = []; this.floaters = [];
-    this.prevX.clear(); this.curX.clear(); this.attackAt.clear(); this.hurtAt.clear(); this.plotPop.clear();
+    this.prevX.clear(); this.curX.clear(); this.attackAt.clear(); this.hurtAt.clear(); this.plotPop.clear(); this.towerFired.clear();
     this.gateShake = [0, 0]; this.gateFell = [-1, -1]; this.quake = 0; this.flash = 0;
     this.camY = WORLD_H;
   }
@@ -97,8 +102,8 @@ export class Renderer {
 
   // ---------- sim events -> effects
 
-  private unitPos(u: { id: number; owner: PlayerId }, x: number): { x: number; y: number; flip: number } {
-    const p = roadPoint(x);
+  private unitPos(u: { id: number; owner: PlayerId; lane: number }, x: number): { x: number; y: number; flip: number } {
+    const p = roadPoint(u.lane, x);
     const side = ((u.id * 37) % 5 - 2) * 6;
     const fx = p.tx * dirOf(u.owner);
     return { x: p.x - p.ty * side, y: p.y + p.tx * side, flip: Math.abs(fx) > 0.25 ? Math.sign(fx) : (u.owner === 0 ? 1 : -1) };
@@ -142,6 +147,16 @@ export class Renderer {
       } else if (e.type === 'gateShot') {
         const b = at(e.to);
         if (b) this.shots.push({ kind: 'arrow', x0: GATE_X + (e.to % 2 ? 62 : -62), y0: WALL_Y[e.owner] - 44, x1: b.x, y1: b.y - 14, t: 0, life: 0.26, arc: 30, r: 0, level: 1 });
+      } else if (e.type === 'towerShot') {
+        this.towerFired.set(`${e.owner}:${e.slot}`, this.clock);
+        const b = at(e.to), o = towerPos(e.owner, e.slot);
+        if (b) this.shots.push(e.tower === 'agni'
+          ? { kind: 'fire', x0: o.x, y0: o.y - 96, x1: b.x, y1: b.y - 8, t: 0, life: 0.36, arc: 46, r: roadScale(TOWERS.agni.splash, b.u.lane), level: 1 }
+          : { kind: 'arrow', x0: o.x, y0: o.y - 80, x1: b.x, y1: b.y - 14, t: 0, life: 0.24, arc: 30, r: 0, level: 1 });
+      } else if (e.type === 'towerBuilt' || e.type === 'towerUpgraded') {
+        const o = towerPos(e.owner, e.slot);
+        this.dust(o.x, o.y, 12, 'rgba(240,225,190,0.95)', 80);
+        this.emit(10, i => { const a = (i / 10) * 6.28; return { x: o.x, y: o.y - 50, vx: Math.cos(a) * 80, vy: Math.sin(a) * 80 - 30, drag: 2, life: 0.7, size: rand(5, 8), color: '#FFD23F', shape: 'star' as const, spin: 8 }; });
       } else if (e.type === 'death') {
         const q = this.unitPos(e, e.x);
         this.corpses.push({ type: e.unit, owner: e.owner, x: q.x, y: q.y, flip: q.flip, t: 0 });
@@ -154,7 +169,7 @@ export class Renderer {
         }
       } else if (e.type === 'spawn') {
         this.plotPop.set(`${e.owner}:${e.plot}`, this.clock);
-        const g = roadPoint(e.owner === 0 ? 0 : RULES.roadLength);
+        const g = { x: GATE_X, y: WALL_Y[e.owner] };
         this.dust(g.x, g.y, 4, 'rgba(230,210,170,0.8)', 30);
       } else if (e.type === 'built') {
         const q = plotPos(e.owner, e.plot);
@@ -167,8 +182,8 @@ export class Renderer {
         this.emit(1, () => ({ x: q.x, y: q.y - 30, life: 0.5, size: 10, grow: 160, color: '#FFD23F', shape: 'ring' as const }));
         this.emit(14, i => { const a = (i / 14) * 6.28; return { x: q.x, y: q.y - 34, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90 - 30, drag: 2, life: 0.7, size: rand(5, 9), color: '#FFD23F', shape: 'star' as const, spin: 8 }; });
       } else if (e.type === 'spell') {
-        const p = roadPoint(e.x);
-        const r = roadScale(SPELLS[e.spell].radius);
+        const p = roadPoint(e.lane, e.x);
+        const r = roadScale(SPELLS[e.spell].radius, e.lane);
         if (e.spell === 'ulka') {
           this.decals.push({ kind: 'shadow', x: p.x, y: p.y, r, t: 0, life: 0.45 });
           this.shots.push({ kind: 'meteor', x0: p.x + 240, y0: p.y - 520, x1: p.x, y1: p.y, t: 0, life: 0.45, arc: 0, r, level: e.level });
@@ -207,6 +222,11 @@ export class Renderer {
       this.emit(1, () => ({ x: sh.x1, y: sh.y1 + 10, life: 0.3, size: 8, grow: Math.max(60, sh.r * 6), color: '#FFE27A', shape: 'ring' as const }));
     } else if (sh.kind === 'arrow') {
       this.sparks(sh.x1, sh.y1, 2, '#FFFFFF', 70);
+    } else if (sh.kind === 'fire') {
+      const { x1: x, y1: y } = sh;
+      this.emit(1, () => ({ x, y, life: 0.35, size: 10, grow: Math.max(70, sh.r * 6), color: '#FFB05A', shape: 'ring' as const }));
+      this.emit(16, () => { const a = rand(0, 6.28), v = rand(40, 170); return { x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.6 - rand(30, 120), g: 420, life: rand(0.3, 0.6), size: rand(4, 9), grow: -6, color: ['#FFD23F', '#F2852C', '#F2552C'][Math.floor(rand(0, 3))] }; });
+      this.decals.push({ kind: 'crater', x, y, r: Math.max(16, sh.r * 0.7), t: 4.5, life: 7 });
     } else {
       const { x1: x, y1: y, r } = sh;
       this.quake = Math.max(this.quake, 0.45); this.flash = Math.max(this.flash, 0.28);
@@ -220,14 +240,18 @@ export class Renderer {
 
   // ---------- build ring
 
-  ringFor(s: GameState, me: PlayerId, plot: number): Ring {
-    const q = plotPos(me, plot);
-    const b = s.players[me].plots[plot];
-    const gold = s.players[me].gold;
+  private ringCentre(q: { x: number; y: number }): { cx: number; cy: number; f: number } {
     const f = this.ringK;
     const reach = (RING_R + ITEM_R) * f;
-    const cx = Math.max(reach + 6, Math.min(WORLD_W - reach - 6, q.x));
-    const cy = Math.max(this.camY - this.offY + reach + 60 * f, Math.min(WORLD_H - reach - 22 * f, q.y - 14));
+    return { f, cx: Math.max(reach + 6, Math.min(WORLD_W - reach - 6, q.x)), cy: Math.max(this.camY - this.offY + reach + 60 * f, Math.min(WORLD_H - reach - 22 * f, q.y - 14)) };
+  }
+
+  /** Menu for one of my plots. `buildLane` is the lane a new building will send soldiers down. */
+  ringFor(s: GameState, me: PlayerId, plot: number, buildLane: number): Ring {
+    const b = s.players[me].plots[plot];
+    const gold = s.players[me].gold;
+    const { cx, cy, f } = this.ringCentre(plotPos(me, plot));
+    const multi = s.lanes.length > 1;
     const items: RingItem[] = [];
     if (!b) {
       BUILDING_ORDER.forEach((kind, i) => {
@@ -235,12 +259,34 @@ export class Renderer {
         const cost = BUILDINGS[kind].cost;
         items.push({ kind, x: cx + Math.cos(a) * RING_R * f, y: cy + Math.sin(a) * RING_R * f, label: String(cost), sub: SHORT[kind], enabled: gold >= cost });
       });
-      return { plot, x: cx, y: cy, items, title: 'Build' };
+      if (multi) items.push({ kind: buildLane ? 'lane1' : 'lane0', x: cx, y: cy, label: `Road ${buildLane + 1}`, sub: 'tap to switch', enabled: true });
+      return { target: 'plot', index: plot, x: cx, y: cy, items, title: 'Build' };
     }
     const up = upgradeCost(b);
     items.push({ kind: 'upgrade', x: cx - 50 * f, y: cy - 52 * f, label: up === null ? 'MAX' : String(up), sub: 'Upgrade', enabled: up !== null && gold >= up && b.buildLeft <= 0 });
     items.push({ kind: 'sell', x: cx + 50 * f, y: cy - 52 * f, label: '+' + sellValue(b), sub: 'Sell', enabled: true });
-    return { plot, x: cx, y: cy, items, title: `${BUILDINGS[b.type].name}  Lv ${b.level}` };
+    if (multi && BUILDINGS[b.type].unit) items.push({ kind: b.lane ? 'lane1' : 'lane0', x: cx, y: cy - 110 * f, label: `Road ${b.lane + 1}`, sub: 'tap to switch', enabled: true });
+    return { target: 'plot', index: plot, x: cx, y: cy, items, title: `${BUILDINGS[b.type].name}  Lv ${b.level}` };
+  }
+
+  /** Menu for one of my tower slots on the wall. */
+  towerRingFor(s: GameState, me: PlayerId, slot: number): Ring {
+    const t = s.players[me].towers[slot];
+    const gold = s.players[me].gold;
+    const q = towerPos(me, slot);
+    const { cx, cy, f } = this.ringCentre({ x: q.x, y: q.y - 40 });
+    const items: RingItem[] = [];
+    if (!t) {
+      TOWER_ORDER.forEach((kind, i) => {
+        const cost = TOWERS[kind].cost;
+        items.push({ kind, x: cx + (i ? 50 : -50) * f, y: cy - 52 * f, label: String(cost), sub: kind === 'watch' ? 'Archers' : 'Fire', enabled: gold >= cost });
+      });
+      return { target: 'tower', index: slot, x: cx, y: cy, items, title: 'Build a tower', range: TOWERS.watch.range + RULES.towerSlotReach[slot] };
+    }
+    const up = towerUpgradeCost(t);
+    items.push({ kind: 'upgrade', x: cx - 50 * f, y: cy - 52 * f, label: up === null ? 'MAX' : String(up), sub: 'Upgrade', enabled: up !== null && gold >= up && t.buildLeft <= 0 });
+    items.push({ kind: 'sell', x: cx + 50 * f, y: cy - 52 * f, label: '+' + sellValue(t), sub: 'Sell', enabled: true });
+    return { target: 'tower', index: slot, x: cx, y: cy, items, title: `${TOWERS[t.type].name}  Lv ${t.level}`, range: towerRange(t, slot) };
   }
 
   hitRing(ring: Ring, x: number, y: number): RingItem | null {
@@ -251,7 +297,8 @@ export class Renderer {
   private drawRing(c: Ctx, ring: Ring): void {
     const f = this.ringK;
     c.save();
-    if (ring.items.length > 2) {
+    const wheel = ring.items.length > 4;
+    if (wheel) {
       c.strokeStyle = 'rgba(58,38,22,0.75)'; c.lineWidth = 7 * f; c.setLineDash([3 * f, 9 * f]); c.lineCap = 'round';
       c.beginPath(); c.arc(ring.x, ring.y, RING_R * f, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
     }
@@ -260,7 +307,8 @@ export class Renderer {
       c.save(); c.translate(it.x, it.y); c.scale(f, f);
       c.globalAlpha = it.enabled ? 1 : 0.6;
       c.fillStyle = 'rgba(30,20,10,0.35)'; c.beginPath(); c.arc(2, 3, ITEM_R, 0, Math.PI * 2); c.fill();
-      c.beginPath(); c.arc(0, 0, ITEM_R, 0, Math.PI * 2); c.fillStyle = it.enabled ? '#6E6A70' : '#55525A'; c.fill(); c.lineWidth = 3; c.strokeStyle = INK; c.stroke();
+      const laneItem = it.kind === 'lane0' || it.kind === 'lane1';
+      c.beginPath(); c.arc(0, 0, ITEM_R, 0, Math.PI * 2); c.fillStyle = laneItem ? '#8A5A2B' : it.enabled ? '#6E6A70' : '#55525A'; c.fill(); c.lineWidth = 3; c.strokeStyle = INK; c.stroke();
       c.beginPath(); c.arc(0, 0, ITEM_R - 5, 0, Math.PI * 2); c.strokeStyle = 'rgba(255,255,255,0.22)'; c.lineWidth = 2; c.stroke();
       drawIcon(c, it.kind, 0, -5, 1.25);
       c.globalAlpha = 1;
@@ -272,10 +320,11 @@ export class Renderer {
       c.fillStyle = '#FFFFFF'; c.fillText(it.sub, 0, ITEM_R + 9);
       c.restore();
     }
-    if (ring.items.length <= 2) {
+    if (!wheel) {
+      const ty = ring.y - (ring.items.length > 2 ? 156 : 96) * f;
       c.font = `800 ${14 * f}px system-ui, sans-serif`;
-      c.strokeStyle = INK; c.lineWidth = 4 * f; c.strokeText(ring.title, ring.x, ring.y - 96 * f);
-      c.fillStyle = '#FFFFFF'; c.fillText(ring.title, ring.x, ring.y - 96 * f);
+      c.strokeStyle = INK; c.lineWidth = 4 * f; c.strokeText(ring.title, ring.x, ty);
+      c.fillStyle = '#FFFFFF'; c.fillText(ring.title, ring.x, ty);
     }
     c.restore();
   }
@@ -315,6 +364,18 @@ export class Renderer {
       if (frac < 0.5 && dt > 0 && Math.random() < (0.5 - frac) * 0.9) this.emit(1, () => ({ x: GATE_X + rand(-30, 30), y: WALL_Y[p] - 20, vx: rand(-10, 10), vy: rand(-60, -30), life: rand(0.8, 1.4), size: rand(7, 12), grow: 14, color: frac < 0.2 ? 'rgba(40,35,35,0.6)' : 'rgba(110,100,95,0.45)' }));
     }
 
+    // A tower menu lights up the stretch of every road that tower can reach.
+    if (ring && ring.range) {
+      c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
+      for (let lane = 0; lane < ROADS.length; lane++) {
+        c.beginPath();
+        for (let d = 0; d <= ring.range; d += 8) { const q2 = roadPoint(lane, me === 0 ? d : LANE_LEN[lane] - d); if (d === 0) c.moveTo(q2.x, q2.y); else c.lineTo(q2.x, q2.y); }
+        c.strokeStyle = 'rgba(255,90,60,0.32)'; c.lineWidth = 56; c.stroke();
+        c.strokeStyle = 'rgba(255,255,255,0.75)'; c.lineWidth = 2.5; c.setLineDash([8, 8]); c.lineDashOffset = -this.clock * 30; c.stroke(); c.setLineDash([]);
+      }
+      c.restore();
+    }
+
     if (hintPlots) {
       const k = 0.5 + 0.5 * Math.sin(this.clock * 4);
       s.players[me].plots.forEach((b, i) => {
@@ -328,8 +389,8 @@ export class Renderer {
 
     if (aim) {
       const near = nearestRoad(aim.x, aim.y);
-      const p = roadPoint(near.s);
-      const r = roadScale(SPELLS[aim.spell].radius);
+      const p = roadPoint(near.lane, near.s);
+      const r = roadScale(SPELLS[aim.spell].radius, near.lane);
       const pulse = 1 + Math.sin(this.clock * 8) * 0.04;
       c.fillStyle = SPELL_COLOR[aim.spell]; c.globalAlpha = 0.28; c.beginPath(); c.ellipse(p.x, p.y, r * pulse, r * 0.62 * pulse, 0, 0, Math.PI * 2); c.fill();
       c.globalAlpha = 0.95; c.strokeStyle = SPELL_COLOR[aim.spell]; c.lineWidth = 3; c.setLineDash([10, 8]); c.lineDashOffset = -this.clock * 40;
@@ -345,9 +406,33 @@ export class Renderer {
       const x = prev + (u.x - prev) * alpha;
       return { u, q: this.unitPos(u, x), moving: Math.abs(u.x - prev) > 0.01 };
     }).sort((a, b) => a.q.y - b.q.y);
-    for (const { u, q: pos, moving } of list) {
-      if (pos.y < viewTop - 80 || pos.y > viewTop + this.viewH + 110) continue;
-      this.drawUnit(c, u, pos.x, pos.y, pos.flip, moving);
+    // Where lanes cross, soldiers on the lower road pass under the bridge deck: draw them first,
+    // then the deck, then everyone else.
+    const under = (e: { u: Unit; q: { x: number; y: number } }) => BRIDGE !== null && e.u.lane === BRIDGE.under && Math.hypot(e.q.x - BRIDGE.x, e.q.y - BRIDGE.y) < 78;
+    for (const pass of [0, 1]) {
+      for (const e of list) {
+        if (under(e) !== (pass === 0)) continue;
+        if (e.q.y < viewTop - 80 || e.q.y > viewTop + this.viewH + 110) continue;
+        this.drawUnit(c, e.u, e.q.x, e.q.y, e.q.flip, e.moving);
+      }
+      if (pass === 0 && BRIDGE) drawBridge(c);
+    }
+
+    // Defence towers stand on the wall, in front of anything on the road behind them.
+    for (const p of [1, 0] as PlayerId[]) {
+      s.players[p].towers.forEach((t, i) => {
+        if (!t) return;
+        const o = towerPos(p, i);
+        drawTower(c, t.type, p, o.x, o.y, t.level, t.buildLeft, this.clock, this.clock - (this.towerFired.get(`${p}:${i}`) ?? -9));
+      });
+    }
+    if (hintPlots) {
+      const kk = 0.5 + 0.5 * Math.sin(this.clock * 4 + 1.5);
+      s.players[me].towers.forEach((t, i) => {
+        if (t) return;
+        const o = towerPos(me, i);
+        c.fillStyle = `rgba(255,210,63,${0.7 + kk * 0.3})`; c.fillRect(o.x - 8, o.y - 28, 16, 4.5); c.fillRect(o.x - 2.25, o.y - 34, 4.5, 16);
+      });
     }
 
     this.drawShots(c, dt);
@@ -367,7 +452,7 @@ export class Renderer {
 
   /** While holding, a banner marks where the army gathers. */
   private drawRally(c: Ctx, me: PlayerId): void {
-    const p = roadPoint(me === 0 ? RULES.rallyX : RULES.roadLength - RULES.rallyX);
+    const p = roadPoint(0, me === 0 ? RULES.rallyX : LANE_LEN[0] - RULES.rallyX);
     const k = 0.5 + 0.5 * Math.sin(this.clock * 5);
     c.save(); c.translate(p.x + 34, p.y);
     c.strokeStyle = `rgba(255,201,60,${0.5 + k * 0.4})`; c.lineWidth = 3; c.setLineDash([8, 6]); c.lineDashOffset = -this.clock * 30;
@@ -391,7 +476,8 @@ export class Renderer {
     c.strokeStyle = 'rgba(255,255,255,0.45)'; c.lineWidth = 2; c.lineCap = 'round';
     for (let i = 0; i < 4; i++) {
       const ph = (this.clock * 0.5 + i * 0.27) % 1;
-      const x = 660 + i * 26 + ph * 14, y = 978 + (i % 2) * 22;
+      if (!POND) break;
+      const x = POND[0] - 50 + i * 26 + ph * 14, y = POND[1] - 22 + (i % 2) * 22;
       c.globalAlpha = Math.sin(ph * Math.PI);
       c.beginPath(); c.moveTo(x, y); c.lineTo(x + 14, y); c.stroke();
     }
@@ -449,6 +535,10 @@ export class Renderer {
     c.restore();
     if (b.buildLeft > 0 && dt > 0 && Math.random() < 0.5) this.dust(o.x + rand(-34, 34), o.y + 8, 1, 'rgba(225,205,170,0.8)', 25);
     if (b.buildLeft <= 0 && b.type === 'mine' && dt > 0 && Math.random() < 0.04) this.emit(1, () => ({ x: o.x + 32, y: o.y + 2, vx: rand(-15, 15), vy: -90, g: 220, life: 0.7, size: 6, color: '#FFD23F', shape: 'star' as const, spin: 8 }));
+    if (ROADS.length > 1 && def.unit) {
+      c.strokeStyle = INK; c.lineWidth = 2; c.beginPath(); c.moveTo(o.x + 30, o.y + 14); c.lineTo(o.x + 30, o.y - 12); c.stroke();
+      c.beginPath(); c.moveTo(o.x + 30, o.y - 12); c.lineTo(o.x + 44, o.y - 7); c.lineTo(o.x + 30, o.y - 2); c.closePath(); c.fillStyle = LANE_COLORS[b.lane] ?? LANE_COLORS[0]; c.fill(); c.lineWidth = 1.3; c.stroke();
+    }
     let frac = -1, color = '#FFD23F';
     if (b.buildLeft > 0) frac = rise;
     else if (def.unit) { frac = 1 - b.spawnLeft / (def.spawnEvery * RULES.levelSpawnFactor[b.level - 1]); color = TEAM[p].light; }
@@ -532,6 +622,10 @@ export class Renderer {
         c.strokeStyle = INK; c.lineWidth = 2.6; c.beginPath(); c.moveTo(-12, 0); c.lineTo(4, 0); c.stroke();
         c.fillStyle = '#E9E4D8'; c.beginPath(); c.moveTo(8, 0); c.lineTo(2, -3); c.lineTo(2, 3); c.closePath(); c.fill();
         c.strokeStyle = '#D8362B'; c.lineWidth = 2; c.beginPath(); c.moveTo(-12, 0); c.lineTo(-15, -3); c.moveTo(-12, 0); c.lineTo(-15, 3); c.stroke();
+      } else if (sh.kind === 'fire') {
+        if (dt > 0) this.emit(2, () => ({ x: x + rand(-3, 3), y: y + rand(-3, 3), life: 0.3, size: rand(5, 9), grow: -14, color: Math.random() < 0.5 ? '#F2852C' : '#FFD23F' }));
+        c.fillStyle = '#F2552C'; c.beginPath(); c.arc(x, y, 8, 0, Math.PI * 2); c.fill(); c.lineWidth = 1.5; c.strokeStyle = INK; c.stroke();
+        c.fillStyle = '#FFD23F'; c.beginPath(); c.arc(x - 1, y + 1, 4, 0, Math.PI * 2); c.fill();
       } else if (sh.kind === 'orb') {
         if (dt > 0) this.emit(2, () => ({ x: x + rand(-3, 3), y: y + rand(-3, 3), life: 0.25, size: rand(4, 7), grow: -14, color: Math.random() < 0.5 ? '#FFE27A' : '#FFFFFF' }));
         c.fillStyle = 'rgba(255,226,122,0.45)'; c.beginPath(); c.arc(x, y, 11 + sh.level * 1.5, 0, Math.PI * 2); c.fill();
@@ -601,7 +695,7 @@ export class Renderer {
     mc.drawImage(this.bg, 0, 0, w, h);
     const k = h / WORLD_H;
     for (const u of s.units) {
-      const p = roadPoint(u.x);
+      const p = roadPoint(u.lane, u.x);
       mc.fillStyle = TEAM[u.owner].main; mc.strokeStyle = '#FFFFFF'; mc.lineWidth = 0.8;
       mc.beginPath(); mc.arc(p.x * k, p.y * k, 2.6, 0, Math.PI * 2); mc.fill(); mc.stroke();
     }

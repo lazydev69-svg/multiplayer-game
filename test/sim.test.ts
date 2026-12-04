@@ -72,8 +72,8 @@ describe('spells', () => {
       s.players[0].gold = 5000;
       s.players[0].spellCd.ulka = 0;
       for (let i = 1; i < level; i++) step(s, [[{ type: 'spellUp', spell: 'ulka' }], []]);
-      s.units.push({ id: 99, owner: 1, type: 'gaja', level: 1, x: 500, hp: 320, maxHp: 320, cooldown: 0, slowLeft: 0, hasteLeft: 0 });
-      step(s, [[{ type: 'spell', spell: 'ulka', x: 500 }], []]);
+      s.units.push({ id: 99, owner: 1, type: 'gaja', level: 1, lane: 0, x: 500, hp: 320, maxHp: 320, cooldown: 0, slowLeft: 0, hasteLeft: 0 });
+      step(s, [[{ type: 'spell', spell: 'ulka', lane: 0, x: 500 }], []]);
       return { hp: s.units.find(u => u.id === 99)!.hp, cd: s.players[0].spellCd.ulka };
     };
     const one = hit(1), three = hit(3);
@@ -98,9 +98,9 @@ describe('commands', () => {
     const walk = (haste: boolean) => {
       const s = createGame();
       s.players[0].spellCd.vega = 0;
-      s.units.push({ id: 1, owner: 0, type: 'sainik', level: 1, x: 100, hp: 90, maxHp: 90, cooldown: 0, slowLeft: 0, hasteLeft: 0 });
+      s.units.push({ id: 1, owner: 0, type: 'sainik', level: 1, lane: 0, x: 100, hp: 90, maxHp: 90, cooldown: 0, slowLeft: 0, hasteLeft: 0 });
       s.nextId = 2;
-      step(s, [haste ? [{ type: 'spell', spell: 'vega', x: 100 }] : [], []]);
+      step(s, [haste ? [{ type: 'spell', spell: 'vega', lane: 0, x: 100 }] : [], []]);
       for (let i = 0; i < 40; i++) step(s, [[], []]);
       return s.units[0].x;
     };
@@ -108,10 +108,42 @@ describe('commands', () => {
   });
 });
 
+describe('lanes and towers', () => {
+  it('soldiers on different lanes never fight each other', () => {
+    const s = createGame('doraha');
+    s.players[0].gold = s.players[1].gold = 5000;
+    step(s, [[{ type: 'build', plot: 0, building: 'barracks', lane: 0 }], [{ type: 'build', plot: 0, building: 'barracks', lane: 1 }]]);
+    for (let i = 0; i < 300; i++) step(s, [[], []]);
+    expect(s.units.filter(u => u.owner === 0).every(u => u.lane === 0)).toBe(true);
+    expect(s.units.filter(u => u.owner === 1).every(u => u.lane === 1)).toBe(true);
+    expect(s.units.every(u => u.hp === u.maxHp || Math.min(u.x, s.lanes[u.lane] - u.x) < 200)).toBe(true);
+  });
+  it('a building can be switched to another lane', () => {
+    const s = createGame('setu');
+    s.players[0].gold = 5000;
+    step(s, [[{ type: 'build', plot: 0, building: 'barracks', lane: 0 }], []]);
+    for (let i = 0; i < 100; i++) step(s, [[], []]);
+    step(s, [[{ type: 'lane', plot: 0, lane: 1 }], []]);
+    for (let i = 0; i < 150; i++) step(s, [[], []]);
+    expect(new Set(s.units.map(u => u.lane)).size).toBe(2);
+    expect(whyNot(s, 0, { type: 'lane', plot: 0, lane: 5 })).toBe('bad lane');
+  });
+  it('a tower kills attackers that the bare gate would not', () => {
+    const survivors = (withTower: boolean) => {
+      const s = createGame();
+      s.players[0].gold = s.players[1].gold = 5000;
+      step(s, [[{ type: 'build', plot: 0, building: 'barracks' }], withTower ? [{ type: 'tower', slot: 1, tower: 'watch' }, { type: 'tower', slot: 2, tower: 'agni' }] : []]);
+      for (let i = 0; i < 900; i++) step(s, [[], []]);
+      return RULES.gateHp - s.players[1].gateHp;
+    };
+    expect(survivors(true)).toBeLessThan(survivors(false) * 0.5);
+  });
+});
+
 describe('full match', () => {
   it('two bots always finish, and the same seeds replay identically', () => {
     const play = (seed: number) => {
-      const s = createGame();
+      const s = createGame('setu');
       const a = createBot(0, 'hard', seed), b = createBot(1, 'hard', seed + 99);
       while (s.winner === null && s.time < 900) step(s, [a.think(s), b.think(s)]);
       return s;

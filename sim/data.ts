@@ -2,6 +2,8 @@
 
 export type UnitType = 'sainik' | 'dhanvi' | 'ashva' | 'tapasvi' | 'gaja';
 export type BuildingType = 'barracks' | 'archery' | 'stable' | 'ashram' | 'gajshala' | 'mine';
+export type TowerType = 'watch' | 'agni';
+export type MapId = 'rajpath' | 'doraha' | 'setu';
 export type SpellType = 'ulka' | 'amrit' | 'hima' | 'vega';
 
 export interface UnitDef {
@@ -48,6 +50,24 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   mine:     { name: 'Khadan',        role: 'Gold mine: more income', cost: 150, buildTime: 4, unit: null,     spawnEvery: 0,  income: 3.5, upgradeCosts: [130, 210] },
 };
 
+export interface TowerDef { name: string; role: string; cost: number; damage: number; interval: number; range: number; splash: number; upgradeCosts: number[] }
+
+// Defence towers are built on the fort wall. They shoot enemies near the gate, on any lane.
+export const TOWERS: Record<TowerType, TowerDef> = {
+  watch: { name: 'Prahari Burj', role: 'Archer tower: fast, long range', cost: 110, damage: 10, interval: 0.75, range: 175, splash: 0,  upgradeCosts: [90, 150] },
+  agni:  { name: 'Agni Burj',    role: 'Fire tower: splash damage',      cost: 180, damage: 22, interval: 1.7, range: 140, splash: 38, upgradeCosts: [140, 220] },
+};
+export const TOWER_ORDER: TowerType[] = ['watch', 'agni'];
+
+// A map is a set of lanes. Each lane is its own road from gate to gate with its own length;
+// soldiers on different lanes never meet, even where the roads cross on a bridge.
+export const MAPS: Record<MapId, { name: string; blurb: string; lanes: number[] }> = {
+  rajpath: { name: 'Rajpath', blurb: 'One winding road',           lanes: [1000] },
+  doraha:  { name: 'Do Raha', blurb: 'Two roads, split your army', lanes: [1080, 1080] },
+  setu:    { name: 'Setu',    blurb: 'Two roads cross at a bridge', lanes: [1200, 1200] },
+};
+export const MAP_ORDER: MapId[] = ['rajpath', 'doraha', 'setu'];
+
 export const BUILDING_ORDER: BuildingType[] = ['barracks', 'archery', 'stable', 'ashram', 'gajshala', 'mine'];
 
 export interface SpellDef { name: string; role: string; cooldown: number; radius: number; damage: number; heal: number; slowFor: number; hasteFor: number }
@@ -63,7 +83,6 @@ export const SPELL_ORDER: SpellType[] = ['ulka', 'amrit', 'hima', 'vega'];
 
 export const RULES = {
   tickRate: 10,             // simulation steps per second
-  roadLength: 1000,         // gate to gate
   plots: 8,                 // building plots per fort
   gateHp: 2200,
   startGold: 280,
@@ -74,7 +93,10 @@ export const RULES = {
   levelSpawnFactor: [1, 0.75, 0.55],   // spawn interval multiplier by building level
   levelStatFactor: [1, 1.15, 1.3],     // hp and damage multiplier of soldiers by building level
   levelIncomeFactor: [1, 1.8, 2.6],    // mine income multiplier by level
-  gateArchers: { damage: 14, interval: 1.0, range: 120 },
+  gateArchers: { damage: 9, interval: 1.1, range: 110 },   // weak on purpose: real defence comes from towers
+  towerSlots: 4,
+  towerLevelFactor: [1, 1.35, 1.7],   // tower damage multiplier by level
+  towerSlotReach: [-35, 0, 0, -35],   // outer slots sit further from the gate, so they reach less road
   spellUpCosts: [150, 260],          // gold to take a spell to level 2, then level 3
   spellPower: [1, 1.4, 1.8],          // damage, heal and frost duration multiplier by spell level
   spellCdFactor: [1, 0.85, 0.7],      // cooldown multiplier by spell level

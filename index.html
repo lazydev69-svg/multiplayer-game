@@ -80,6 +80,8 @@
   .row { display: flex; gap: calc(var(--u) * 1.2); justify-content: center; flex-wrap: wrap; margin: calc(var(--u) * 2) 0; }
   .pill { font: inherit; font-size: calc(var(--u) * 2.4); font-weight: 700; padding: calc(var(--u) * 1) calc(var(--u) * 2.8); border-radius: calc(var(--u) * 4); border: calc(var(--u) * 0.4) solid var(--saffron-d); background: transparent; color: var(--saffron-d); cursor: pointer; }
   .pill.on { background: var(--saffron-d); color: #fff; }
+  .pill.map { display: flex; flex-direction: column; align-items: center; border-radius: calc(var(--u) * 1.6); padding: calc(var(--u) * 0.9) calc(var(--u) * 2); }
+  .pill.map small { font-size: calc(var(--u) * 1.5); font-weight: 600; opacity: 0.8; }
   .pill:disabled { opacity: 0.5; cursor: default; border-style: dashed; }
   .go { font: inherit; font-size: calc(var(--u) * 3.2); font-weight: 800; padding: calc(var(--u) * 1.4) calc(var(--u) * 5); border-radius: calc(var(--u) * 1.6); border: calc(var(--u) * 0.5) solid var(--ink); background: #5FA8C6; color: #fff; cursor: pointer; box-shadow: 0 calc(var(--u) * 0.7) 0 #2F6E8A; text-shadow: 0 2px 0 var(--ink); }
   .how { text-align: left; font-size: calc(var(--u) * 2.1); line-height: 1.5; background: var(--sand); border-radius: calc(var(--u) * 1.6); padding: calc(var(--u) * 1.6) calc(var(--u) * 2.2); }
@@ -119,6 +121,7 @@
       <h1>Durg Yuddh</h1>
       <span class="tag">Prototype · working title</span>
       <p>Two forts, one road. Build your camp, send your army, break their gate.</p>
+      <div class="row" id="maps"></div>
       <div class="row">
         <button class="pill" data-diff="easy">Easy</button>
         <button class="pill on" data-diff="normal">Normal</button>
@@ -130,6 +133,7 @@
         Your fort is at the <b>bottom</b>. Tap an empty <b>plot</b> to build. Each building keeps sending its soldiers up the road on its own.<br>
         <b>Soldiers</b> hold the line · <b>Archers</b> shoot from behind · <b>Cavalry</b> ride down archers and sages · <b>Sages</b> blast groups and elephants · <b>Elephants</b> break gates · a <b>Mine</b> brings more gold.<br>
         Tap a building to <b>upgrade</b> or sell it. Spells are on the left: tap one, then tap the road. The green ▲ beside a spell upgrades it. <b>Vega</b> speeds your soldiers up.<br>
+        Tap a <b>platform on your wall</b> to build a defence tower; its menu shows the road it covers. On maps with two roads, each building's menu has a flag to choose its road.<br>
         <b>HOLD</b> keeps new soldiers at your gate; press <b>CHARGE!</b> to send them all at once. Drag or scroll to move around the map.
       </div>
     </div>
@@ -145,7 +149,7 @@
         <span>Buildings built</span><b id="st-built"></b><span>Soldiers trained</span><b id="st-trained"></b>
         <span>Enemies destroyed</span><b id="st-destroyed"></b><span></span><b></b>
       </div>
-      <div class="row"><button class="go" id="rematch">Rematch</button></div>
+      <div class="row"><button class="go" id="rematch">Rematch</button><button class="go" id="nextmap" style="background:#4FAE5E;box-shadow:0 calc(var(--u) * 0.7) 0 #2F7A3C">Next map</button></div>
       <div class="row"><button class="pill" id="tomenu">Menu</button></div>
     </div>
   </div>

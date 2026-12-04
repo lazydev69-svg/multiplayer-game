@@ -1,12 +1,12 @@
 // Bot-versus-bot balance run: `npm run balance`.
 // Prints win rates, match lengths and what got built, so changes in sim/data.ts can be judged quickly.
 
-import { BUILDINGS, BUILDING_ORDER, BuildingType } from '../sim/data';
+import { BUILDINGS, BUILDING_ORDER, MAP_ORDER, BuildingType, MapId } from '../sim/data';
 import { Difficulty, createBot } from '../sim/bot';
 import { createGame, step, GameState, Input, PlayerId } from '../sim/sim';
 
-function match(a: Difficulty, b: Difficulty, seed: number) {
-  const s = createGame();
+function match(a: Difficulty, b: Difficulty, seed: number, map: MapId = 'rajpath') {
+  const s = createGame(map);
   const bots = [createBot(0, a, seed), createBot(1, b, seed * 31 + 5)];
   const built: Record<string, number> = {};
   while (s.winner === null && s.time < 900) {
@@ -17,18 +17,18 @@ function match(a: Difficulty, b: Difficulty, seed: number) {
   return { winner: s.winner, time: s.time, built };
 }
 
-function series(a: Difficulty, b: Difficulty, n: number) {
+function series(a: Difficulty, b: Difficulty, n: number, map: MapId = 'rajpath') {
   const wins = [0, 0];
   let draws = 0, total = 0, shortest = Infinity, longest = 0;
   const built: Record<string, number> = {};
   for (let i = 0; i < n; i++) {
-    const r = match(a, b, i + 1);
+    const r = match(a, b, i + 1, map);
     if (r.winner === 'draw' || r.winner === null) draws++; else wins[r.winner as PlayerId]++;
     total += r.time; shortest = Math.min(shortest, r.time); longest = Math.max(longest, r.time);
     for (const k of BUILDING_ORDER) built[k] = (built[k] ?? 0) + (r.built[k] ?? 0);
   }
   const mix = BUILDING_ORDER.map(k => `${k} ${(built[k] / n / 2).toFixed(1)}`).join(', ');
-  console.log(`${a} (bottom) vs ${b} (top), ${n} matches: bottom ${wins[0]}, top ${wins[1]}, draws ${draws}; length avg ${(total / n / 60).toFixed(1)} min (${(shortest / 60).toFixed(1)} to ${(longest / 60).toFixed(1)})`);
+  console.log(`[${map}] ${a} (bottom) vs ${b} (top), ${n} matches: bottom ${wins[0]}, top ${wins[1]}, draws ${draws}; length avg ${(total / n / 60).toFixed(1)} min (${(shortest / 60).toFixed(1)} to ${(longest / 60).toFixed(1)})`);
   console.log(`   buildings per player per match: ${mix}`);
 }
 
@@ -44,7 +44,7 @@ function spam(a: BuildingType, b: BuildingType): string {
   return s.winner === 0 ? 'W' : s.winner === 1 ? 'L' : '-';
 }
 
-series('hard', 'hard', 200);
+for (const m of MAP_ORDER) series('hard', 'hard', 200, m);
 series('normal', 'normal', 200);
 series('hard', 'normal', 200);
 series('normal', 'easy', 200);
