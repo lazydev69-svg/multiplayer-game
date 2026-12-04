@@ -97,6 +97,16 @@ export function createBot(me: PlayerId, difficulty: Difficulty, seed = 1): Bot {
       if (need > healNeed) { healNeed = need; healX = f.x; }
     }
     if (healNeed >= 170 && tryCast({ type: 'spell', spell: 'amrit', x: healX })) return;
+    // Haste: a real group of mine that is about to fight or is at the enemy gate.
+    if (friends.length >= 4) {
+      let bestX = 0, bestN = 0;
+      for (const f of friends) {
+        const n = friends.filter(o => Math.abs(o.x - f.x) <= SPELLS.vega.radius).length;
+        if (n > bestN) { bestN = n; bestX = f.x; }
+      }
+      const fighting = foes.some(f => Math.abs(f.x - bestX) < 260) || Math.abs(bestX - gateX(enemy)) < 200;
+      if (bestN >= 4 && fighting && tryCast({ type: 'spell', spell: 'vega', x: bestX })) return;
+    }
     const near = foes.filter(f => (f.x - gateX(me)) * dir < 280);
     if (near.length >= 3) tryCast({ type: 'spell', spell: 'hima', x: near.reduce((a, f) => a + f.x, 0) / near.length });
   }
@@ -134,7 +144,7 @@ export function createBot(me: PlayerId, difficulty: Difficulty, seed = 1): Bot {
         if (bestPlot >= 0 && pl.gold >= bestCost + reserve) out.push({ type: 'upgrade', plot: bestPlot });
         else if (free < 0 && cfg.spells) {
           // Nothing left to build: put spare gold into spells, meteor first.
-          for (const spell of ['ulka', 'amrit', 'hima'] as const) {
+          for (const spell of ['ulka', 'vega', 'amrit', 'hima'] as const) {
             const cost = spellUpCost(s, me, spell);
             if (cost !== null && pl.gold >= cost + 120) { out.push({ type: 'spellUp', spell }); break; }
           }

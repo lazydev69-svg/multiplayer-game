@@ -13,7 +13,8 @@ export type Input =
   | { type: 'upgrade'; plot: number }
   | { type: 'sell'; plot: number }
   | { type: 'spell'; spell: SpellType; x: number }
-  | { type: 'spellUp'; spell: SpellType };
+  | { type: 'spellUp'; spell: SpellType }
+  | { type: 'hold'; on: boolean };
 
 export interface Building {
   type: BuildingType;
@@ -33,6 +34,7 @@ export interface Unit {
   maxHp: number;
   cooldown: number;
   slowLeft: number;
+  hasteLeft: number;
 }
 
 export interface Player {
@@ -42,6 +44,7 @@ export interface Player {
   spellCd: Record<SpellType, number>;
   spellLevel: Record<SpellType, number>;   // 1..3
   gateCd: number;
+  hold: boolean;        // true = soldiers gather outside the gate instead of marching
 }
 
 // Things that happened this tick. The sim does not need them; the client uses them for effects.
@@ -78,9 +81,10 @@ function newPlayer(): Player {
     gold: RULES.startGold,
     gateHp: RULES.gateHp,
     plots: Array.from({ length: RULES.plots }, () => null),
-    spellCd: { ulka: RULES.spellFirstReady, amrit: RULES.spellFirstReady, hima: RULES.spellFirstReady },
-    spellLevel: { ulka: 1, amrit: 1, hima: 1 },
+    spellCd: { ulka: RULES.spellFirstReady, amrit: RULES.spellFirstReady, hima: RULES.spellFirstReady, vega: RULES.spellFirstReady },
+    spellLevel: { ulka: 1, amrit: 1, hima: 1, vega: 1 },
     gateCd: 0,
+    hold: false,
   };
 }
 
@@ -135,6 +139,7 @@ export function territory(s: GameState, p: PlayerId): number {
 export function whyNot(s: GameState, p: PlayerId, input: Input): string | null {
   const pl = s.players[p];
   if (s.winner !== null) return 'match over';
+  if (input.type === 'hold') return null;
   if (input.type === 'spell') {
     if (!SPELLS[input.spell]) return 'unknown spell';
     if (pl.spellCd[input.spell] > 0) return 'on cooldown';
@@ -173,6 +178,7 @@ function applyInput(s: GameState, p: PlayerId, input: Input, events: GameEvent[]
   const reason = whyNot(s, p, input);
   if (reason) { events.push({ type: 'rejected', owner: p, reason }); return; }
   const pl = s.players[p];
+  if (input.type === 'hold') { pl.hold = !!input.on; return; }
   if (input.type === 'build') {
     const def = BUILDINGS[input.building];
     pl.gold -= def.cost;
@@ -202,8 +208,9 @@ function applyInput(s: GameState, p: PlayerId, input: Input, events: GameEvent[]
       if (u.owner === enemy) {
         if (def.damage > 0) damageUnit(s, u, def.damage * power, p, events, true);
         if (def.slowFor > 0) u.slowLeft = Math.max(u.slowLeft, def.slowFor * power);
-      } else if (def.heal > 0) {
-        u.hp = Math.min(u.maxHp, u.hp + def.heal * power);
+      } else {
+        if (def.heal > 0) u.hp = Math.min(u.maxHp, u.hp + def.heal * power);
+        if (def.hasteFor > 0) u.hasteLeft = Math.max(u.hasteLeft, def.hasteFor * power);
       }
     }
     events.push({ type: 'spell', spell: input.spell, x: input.x, owner: p, level });
@@ -267,7 +274,7 @@ export function step(s: GameState, inputs: [Input[], Input[]]): GameEvent[] {
       if (b.spawnLeft <= 1e-9 && pop < RULES.popCap) {
         b.spawnLeft = def.spawnEvery * RULES.levelSpawnFactor[b.level - 1];
         const hp = Math.round(UNITS[def.unit].hp * RULES.levelStatFactor[b.level - 1]);
-        const unit: Unit = { id: s.nextId++, owner: p, type: def.unit, level: b.level, x: gateX(p), hp, maxHp: hp, cooldown: 0, slowLeft: 0 };
+        const unit: Unit = { id: s.nextId++, owner: p, type: def.unit, level: b.level, x: gateX(p), hp, maxHp: hp, cooldown: 0, slowLeft: 0, hasteLeft: 0 };
         s.units.push(unit);
         pop++;
         events.push({ type: 'spawn', id: unit.id, owner: p, plot });
@@ -286,10 +293,11 @@ export function step(s: GameState, inputs: [Input[], Input[]]): GameEvent[] {
     const def = UNITS[u.type];
     const dir = dirOf(u.owner);
     const enemy = (1 - u.owner) as PlayerId;
-    const slow = u.slowLeft > 0 ? RULES.slowFactor : 1;
+    const slow = (u.slowLeft > 0 ? RULES.slowFactor : 1) * (u.hasteLeft > 0 ? RULES.hasteFactor : 1);
     const power = RULES.levelStatFactor[u.level - 1];
     u.cooldown = Math.max(0, u.cooldown - DT * slow);
     u.slowLeft = Math.max(0, u.slowLeft - DT);
+    u.hasteLeft = Math.max(0, u.hasteLeft - DT);
 
     const target = pickTarget(s, u);
     const targetD = target ? Math.abs(target.x - u.x) : Infinity;
@@ -318,6 +326,11 @@ export function step(s: GameState, inputs: [Input[], Input[]]): GameEvent[] {
       let dist = def.speed * slow * DT;
       dist = Math.min(dist, Math.max(0, gateD - def.range));
       if (target) dist = Math.min(dist, Math.max(0, targetD - def.range));
+      // Holding: soldiers still inside the rally point wait there instead of marching on.
+      if (s.players[u.owner].hold) {
+        const out = (u.x - gateX(u.owner)) * dir;
+        if (out <= RULES.rallyX + EPS) dist = Math.min(dist, Math.max(0, RULES.rallyX - out));
+      }
       moves.push({ u, dx: dist * dir });
     }
   }

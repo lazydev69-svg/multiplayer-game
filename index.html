@@ -38,6 +38,7 @@
   .spell.ulka .glyph { background: radial-gradient(circle at 42% 58%, #FFF3B0 0 14%, #FFD23F 15% 32%, #F2552C 34% 58%, transparent 60%), linear-gradient(-45deg, transparent 36%, #FFB05A 40% 60%, transparent 64%); }
   .spell.amrit .glyph { background: linear-gradient(#EFFFF2, #EFFFF2) center / 22% 64% no-repeat, linear-gradient(#EFFFF2, #EFFFF2) center / 64% 22% no-repeat, radial-gradient(circle, #5FE08A 0 44%, #3FB86B 46% 64%, transparent 66%); }
   .spell.hima .glyph { background: conic-gradient(#fff 0 8%, #6CC8F2 8% 17%, #fff 17% 25%, #6CC8F2 25% 33%, #fff 33% 42%, #6CC8F2 42% 50%, #fff 50% 58%, #6CC8F2 58% 67%, #fff 67% 75%, #6CC8F2 75% 83%, #fff 83% 92%, #6CC8F2 92%); -webkit-mask: radial-gradient(circle, #000 60%, transparent 62%); mask: radial-gradient(circle, #000 60%, transparent 62%); }
+  .spell.vega .glyph { background: linear-gradient(135deg, transparent 43%, #FFF3B0 44% 56%, transparent 57%) 50% 20% / 60% 44% no-repeat, linear-gradient(45deg, transparent 43%, #FFF3B0 44% 56%, transparent 57%) 50% 20% / 60% 44% no-repeat, linear-gradient(135deg, transparent 43%, #fff 44% 56%, transparent 57%) 50% 78% / 60% 44% no-repeat, linear-gradient(45deg, transparent 43%, #fff 44% 56%, transparent 57%) 50% 78% / 60% 44% no-repeat, radial-gradient(circle, #FFC93C 0 50%, #E09A12 52% 66%, transparent 68%); }
   .spell .veil { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: rgba(30,18,8,0.72); }
   .spell .nm { position: absolute; left: 0; right: 0; bottom: 3%; text-align: center; font-size: calc(var(--u) * 1.7); font-weight: 800; text-shadow: 0 1px 0 var(--ink); }
   .spell .lv { position: absolute; top: 2%; right: 6%; font-size: calc(var(--u) * 1.4); color: var(--gold); text-shadow: 0 1px 0 var(--ink); letter-spacing: -0.05em; }
@@ -57,6 +58,12 @@
   .coin { width: calc(var(--u) * 4); height: calc(var(--u) * 4); border-radius: 50%; background: radial-gradient(circle at 35% 35%, #FFE680, #E0A22A); border: calc(var(--u) * 0.35) solid var(--ink); display: grid; place-items: center; font-weight: 800; color: #8A5A0A; font-size: calc(var(--u) * 2.1); }
   #gold { color: var(--gold); font-weight: 800; font-size: calc(var(--u) * 3.2); font-variant-numeric: tabular-nums; text-shadow: 0 2px 0 var(--ink); min-width: 3ch; }
   #income { color: #fff; opacity: 0.85; font-weight: 700; font-size: calc(var(--u) * 1.8); }
+  #hold { position: absolute; left: 50%; bottom: calc(var(--u) * 1.2); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; min-width: calc(var(--u) * 19); padding: calc(var(--u) * 0.7) calc(var(--u) * 2.4); border-radius: calc(var(--u) * 1.6); border: calc(var(--u) * 0.45) solid var(--ink); background: var(--wood); color: #fff; font: inherit; cursor: pointer; box-shadow: 0 calc(var(--u) * 0.5) 0 var(--wood-d); text-shadow: 0 1px 0 var(--ink); }
+  #hold b { font-size: calc(var(--u) * 2.5); font-weight: 800; letter-spacing: 0.04em; }
+  #hold span { font-size: calc(var(--u) * 1.4); opacity: 0.85; font-weight: 700; }
+  #hold.on { background: #C9361F; box-shadow: 0 calc(var(--u) * 0.5) 0 #7E1F10; animation: holdpulse 0.6s ease-in-out infinite alternate; }
+  #hold:active { transform: translateX(-50%) translateY(calc(var(--u) * 0.3)); }
+  @keyframes holdpulse { to { filter: brightness(1.25); } }
   #br { position: absolute; right: calc(var(--u) * 1.2); bottom: calc(var(--u) * 1.2); display: flex; gap: calc(var(--u) * 0.8); }
   .sq { min-width: calc(var(--u) * 6.4); height: calc(var(--u) * 5.6); padding: 0 calc(var(--u) * 1.2); border-radius: calc(var(--u) * 1.2); border: calc(var(--u) * 0.45) solid var(--ink); background: #5FA8C6; color: #fff; font: inherit; font-weight: 800; font-size: calc(var(--u) * 2.1); cursor: pointer; box-shadow: 0 calc(var(--u) * 0.5) 0 #2F6E8A; text-shadow: 0 1px 0 var(--ink); }
   .sq.on { background: var(--saffron); box-shadow: 0 calc(var(--u) * 0.5) 0 var(--saffron-d); }
@@ -99,6 +106,7 @@
     <div id="bl">
       <div id="purse"><span class="coin">₹</span><span id="gold">0</span><span id="income"></span></div>
     </div>
+    <button id="hold" title="Hold your soldiers at the gate, then release them together (H)"><b id="hold-label">HOLD</b><span id="hold-sub">gather the army</span></button>
     <div id="br">
       <button class="sq" id="speed" title="Double speed">▶▶</button>
       <button class="sq" id="pause" title="Pause (P)">II</button>
@@ -121,7 +129,8 @@
       <div class="how">
         Your fort is at the <b>bottom</b>. Tap an empty <b>plot</b> to build. Each building keeps sending its soldiers up the road on its own.<br>
         <b>Soldiers</b> hold the line · <b>Archers</b> shoot from behind · <b>Cavalry</b> ride down archers and sages · <b>Sages</b> blast groups and elephants · <b>Elephants</b> break gates · a <b>Mine</b> brings more gold.<br>
-        Tap a building to <b>upgrade</b> or sell it. Spells are on the left: tap one, then tap the road. The green ▲ beside a spell upgrades it. Drag or scroll to move around the map.
+        Tap a building to <b>upgrade</b> or sell it. Spells are on the left: tap one, then tap the road. The green ▲ beside a spell upgrades it. <b>Vega</b> speeds your soldiers up.<br>
+        <b>HOLD</b> keeps new soldiers at your gate; press <b>CHARGE!</b> to send them all at once. Drag or scroll to move around the map.
       </div>
     </div>
   </div>

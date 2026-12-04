@@ -72,13 +72,39 @@ describe('spells', () => {
       s.players[0].gold = 5000;
       s.players[0].spellCd.ulka = 0;
       for (let i = 1; i < level; i++) step(s, [[{ type: 'spellUp', spell: 'ulka' }], []]);
-      s.units.push({ id: 99, owner: 1, type: 'gaja', level: 1, x: 500, hp: 320, maxHp: 320, cooldown: 0, slowLeft: 0 });
+      s.units.push({ id: 99, owner: 1, type: 'gaja', level: 1, x: 500, hp: 320, maxHp: 320, cooldown: 0, slowLeft: 0, hasteLeft: 0 });
       step(s, [[{ type: 'spell', spell: 'ulka', x: 500 }], []]);
       return { hp: s.units.find(u => u.id === 99)!.hp, cd: s.players[0].spellCd.ulka };
     };
     const one = hit(1), three = hit(3);
     expect(three.hp).toBeLessThan(one.hp);
     expect(three.cd).toBeLessThan(one.cd);
+  });
+});
+
+describe('commands', () => {
+  it('hold keeps soldiers at the rally point, releasing sends them on', () => {
+    const s = createGame();
+    step(s, [[{ type: 'build', plot: 0, building: 'barracks' }, { type: 'hold', on: true }], []]);
+    for (let i = 0; i < 400; i++) step(s, [[], []]);
+    const mine = () => s.units.filter(u => u.owner === 0);
+    expect(mine().length).toBeGreaterThanOrEqual(3);
+    expect(Math.max(...mine().map(u => u.x))).toBeLessThanOrEqual(RULES.rallyX + 0.001);
+    step(s, [[{ type: 'hold', on: false }], []]);
+    for (let i = 0; i < 100; i++) step(s, [[], []]);
+    expect(Math.max(...mine().map(u => u.x))).toBeGreaterThan(RULES.rallyX + 50);
+  });
+  it('haste makes soldiers cover more ground', () => {
+    const walk = (haste: boolean) => {
+      const s = createGame();
+      s.players[0].spellCd.vega = 0;
+      s.units.push({ id: 1, owner: 0, type: 'sainik', level: 1, x: 100, hp: 90, maxHp: 90, cooldown: 0, slowLeft: 0, hasteLeft: 0 });
+      s.nextId = 2;
+      step(s, [haste ? [{ type: 'spell', spell: 'vega', x: 100 }] : [], []]);
+      for (let i = 0; i < 40; i++) step(s, [[], []]);
+      return s.units[0].x;
+    };
+    expect(walk(true)).toBeGreaterThan(walk(false) + 30);
   });
 });
 

@@ -9,7 +9,7 @@ import { GATE_X, PLOT_R, WALL_Y, WORLD_H, WORLD_W, nearestRoad, plotPos, roadPoi
 type Ctx = CanvasRenderingContext2D;
 
 // A particle is one small moving shape. Almost every effect is a burst of these.
-interface Particle { x: number; y: number; vx: number; vy: number; g: number; drag: number; t: number; life: number; size: number; grow: number; color: string; shape: 'dot' | 'spark' | 'plus' | 'flake' | 'chip' | 'ring' | 'star'; rot: number; spin: number }
+interface Particle { x: number; y: number; vx: number; vy: number; g: number; drag: number; t: number; life: number; size: number; grow: number; color: string; shape: 'dot' | 'spark' | 'plus' | 'flake' | 'chip' | 'ring' | 'star' | 'slash' | 'chevron'; rot: number; spin: number }
 // A projectile flies from a to b in an arc and then triggers its impact.
 interface Shot { kind: 'arrow' | 'orb' | 'meteor'; x0: number; y0: number; x1: number; y1: number; t: number; life: number; arc: number; r: number; level: number }
 // A decal sits on the ground under the soldiers for a while (crater, frost, healing circle).
@@ -20,7 +20,7 @@ interface Floater { x: number; y: number; t: number; text: string; color: string
 export interface RingItem { kind: BuildingType | 'upgrade' | 'sell'; x: number; y: number; label: string; sub: string; enabled: boolean }
 export interface Ring { plot: number; x: number; y: number; items: RingItem[]; title: string }
 
-const SPELL_COLOR: Record<SpellType, string> = { ulka: '#F2552C', amrit: '#3FB86B', hima: '#6CC8F2' };
+const SPELL_COLOR: Record<SpellType, string> = { ulka: '#F2552C', amrit: '#3FB86B', hima: '#6CC8F2', vega: '#FFC93C' };
 const RING_R = 82;
 const ITEM_R = 27;
 const SHORT: Record<BuildingType, string> = { barracks: 'Soldier', archery: 'Archer', stable: 'Cavalry', ashram: 'Sage', gajshala: 'Elephant', mine: 'Mine' };
@@ -45,6 +45,7 @@ export class Renderer {
   private quake = 0;
   private flash = 0;
   private clock = 0;
+  private dt = 0;
   private canFilter = typeof (document.createElement('canvas').getContext('2d') as any).filter === 'string';
   me: PlayerId = 0;
   camY = WORLD_H;         // top of the view in map units; clamped every frame
@@ -122,6 +123,9 @@ export class Renderer {
         } else {
           const mx = (a.x * 0.3 + b.x * 0.7), my = (a.y * 0.3 + b.y * 0.7) - 16;
           this.sparks(mx, my, a.u.type === 'gaja' ? 7 : 4, '#FFFFFF', a.u.type === 'gaja' ? 170 : 110);
+          const big = a.u.type === 'gaja' || a.u.type === 'ashva';
+          this.emit(1, () => ({ x: b.x, y: b.y - 14, life: 0.22, size: big ? 26 : 17, color: '#FFFFFF', shape: 'slash' as const, rot: Math.atan2(b.y - a.y, b.x - a.x) + rand(-0.5, 0.5), t: -ATTACK_ANIM * 0.3 }));
+          this.emit(big ? 3 : 1, () => ({ x: b.x + rand(-6, 6), y: b.y - rand(8, 22), vx: rand(-90, 90), vy: rand(-150, -60), g: 500, life: rand(0.3, 0.5), size: rand(3, 5), color: '#FFE9B0', shape: 'star' as const, spin: 10, t: -ATTACK_ANIM * 0.3 }));
           if (a.u.type === 'gaja') { this.dust(b.x, b.y, 5); this.quake = Math.max(this.quake, 0.08); }
         }
       } else if (e.type === 'hurt') {
@@ -172,6 +176,10 @@ export class Renderer {
           this.decals.push({ kind: 'heal', x: p.x, y: p.y, r, t: 0, life: 1.4 });
           this.emit(26 + e.level * 8, () => ({ x: p.x + rand(-r, r) * 0.85, y: p.y + rand(-r, r) * 0.5, vy: rand(-90, -40), life: rand(0.7, 1.3), size: rand(6, 11), color: Math.random() < 0.3 ? '#EFFFF2' : '#5FE08A', shape: 'plus' as const, t: -rand(0, 0.4) }));
           this.emit(1, () => ({ x: p.x, y: p.y, life: 0.6, size: 12, grow: r * 3.2, color: '#5FE08A', shape: 'ring' as const }));
+        } else if (e.spell === 'vega') {
+          this.emit(2, i => ({ x: p.x, y: p.y, life: 0.5 + i * 0.15, size: 12, grow: r * (3.6 - i), color: i ? '#FFFFFF' : '#FFC93C', shape: 'ring' as const }));
+          this.emit(30 + e.level * 8, () => ({ x: p.x + rand(-r, r) * 0.9, y: p.y + rand(-r, r) * 0.5, vy: rand(-170, -90), life: rand(0.5, 0.9), size: rand(8, 13), color: Math.random() < 0.4 ? '#FFFFFF' : '#FFC93C', shape: 'chevron' as const, rot: 0, t: -rand(0, 0.3) }));
+          this.sparks(p.x, p.y, 16, '#FFE27A', 260);
         } else {
           this.decals.push({ kind: 'frost', x: p.x, y: p.y, r, t: 0, life: SPELLS.hima.slowFor * RULES.spellPower[e.level - 1] });
           this.emit(1, () => ({ x: p.x, y: p.y, life: 0.5, size: 12, grow: r * 4, color: '#DFF5FF', shape: 'ring' as const }));
@@ -278,6 +286,7 @@ export class Renderer {
     const c = this.ctx;
     this.me = me;
     this.clock += dt;
+    this.dt = dt;
     this.layout();
     this.quake = Math.max(0, this.quake - dt);
     this.flash = Math.max(0, this.flash - dt);
@@ -327,6 +336,8 @@ export class Renderer {
       c.beginPath(); c.ellipse(p.x, p.y, r * pulse, r * 0.62 * pulse, 0, 0, Math.PI * 2); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
     }
 
+    if (s.players[me].hold) this.drawRally(c, me);
+
     // Fallen soldiers, then the living, furthest from the camera first.
     this.drawCorpses(c, dt);
     const list = s.units.map(u => {
@@ -352,6 +363,21 @@ export class Renderer {
       c.fillStyle = g; c.fillRect(0, 0, this.canvas.width, this.canvas.height);
     }
     if (this.flash > 0) { c.fillStyle = `rgba(255,245,220,${Math.min(0.6, this.flash * 1.6)})`; c.fillRect(0, 0, this.canvas.width, this.canvas.height); }
+  }
+
+  /** While holding, a banner marks where the army gathers. */
+  private drawRally(c: Ctx, me: PlayerId): void {
+    const p = roadPoint(me === 0 ? RULES.rallyX : RULES.roadLength - RULES.rallyX);
+    const k = 0.5 + 0.5 * Math.sin(this.clock * 5);
+    c.save(); c.translate(p.x + 34, p.y);
+    c.strokeStyle = `rgba(255,201,60,${0.5 + k * 0.4})`; c.lineWidth = 3; c.setLineDash([8, 6]); c.lineDashOffset = -this.clock * 30;
+    c.beginPath(); c.ellipse(-34, 0, 46 + k * 3, 26 + k * 2, 0, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
+    c.strokeStyle = INK; c.lineWidth = 4; c.beginPath(); c.moveTo(0, 4); c.lineTo(0, -46); c.stroke();
+    c.strokeStyle = '#8A5A2B'; c.lineWidth = 2; c.beginPath(); c.moveTo(0, 4); c.lineTo(0, -46); c.stroke();
+    const w = Math.sin(this.clock * 6) * 3;
+    c.beginPath(); c.moveTo(0, -46); c.quadraticCurveTo(14, -48 + w, 26, -42 + w); c.lineTo(18, -36 + w * 0.5); c.lineTo(26, -30 - w * 0.3); c.quadraticCurveTo(12, -30, 0, -28); c.closePath();
+    c.fillStyle = TEAM[me].main; c.fill(); c.lineWidth = 2; c.strokeStyle = INK; c.stroke();
+    c.restore();
   }
 
   private drawAmbient(c: Ctx): void {
@@ -447,6 +473,14 @@ export class Renderer {
     c.fillStyle = 'rgba(50,30,15,0.28)'; c.beginPath(); c.ellipse(0, 1, w * 0.42, 3.6, 0, 0, Math.PI * 2); c.fill();
     // Higher-level soldiers stand on a small glowing ring.
     if (u.level > 1) { c.strokeStyle = u.level === 3 ? 'rgba(255,210,63,0.9)' : 'rgba(255,255,255,0.7)'; c.lineWidth = 2; c.beginPath(); c.ellipse(0, 1, w * 0.5, 4.8, 0, 0, Math.PI * 2); c.stroke(); }
+    if (u.hasteLeft > 0) {
+      // Hasted: golden glow underfoot and speed streaks trailing behind.
+      c.fillStyle = 'rgba(255,201,60,0.5)'; c.beginPath(); c.ellipse(0, 1, w * 0.62, 6, 0, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = 'rgba(255,225,130,0.85)'; c.lineWidth = 2; c.lineCap = 'round';
+      for (let i = 0; i < 3; i++) { const yy = -8 - i * 9, len = 10 + ((this.clock * 60 + i * 7 + u.id * 3) % 12); c.beginPath(); c.moveTo(-flip * (w * 0.4), yy); c.lineTo(-flip * (w * 0.4 + len), yy); c.stroke(); }
+      if (this.dt > 0 && Math.random() < 0.12) this.emit(1, () => ({ x: x + rand(-6, 6), y: y - rand(4, 26), vy: -50, life: 0.4, size: 5, color: '#FFE27A', shape: 'star' as const, spin: 8 }));
+    }
+    if (moving && this.dt > 0 && (u.type === 'ashva' || u.type === 'gaja') && Math.random() < (u.type === 'ashva' ? 0.35 : 0.15)) this.dust(x - flip * 10, y, 1, 'rgba(214,190,150,0.75)', 22);
     c.save();
     c.scale(flip * k, k * breathe);
     c.translate(-recoil, -bob);
@@ -534,6 +568,8 @@ export class Renderer {
       if (p.shape === 'dot') { c.fillStyle = p.color; c.beginPath(); c.arc(0, 0, size, 0, Math.PI * 2); c.fill(); }
       else if (p.shape === 'ring') { c.scale(1, 0.62); c.strokeStyle = p.color; c.lineWidth = 5 * (1 - k) + 1; c.beginPath(); c.arc(0, 0, size / 2, 0, Math.PI * 2); c.stroke(); }
       else if (p.shape === 'spark') { c.rotate(p.rot); c.strokeStyle = p.color; c.lineWidth = 2.5; c.lineCap = 'round'; c.beginPath(); c.moveTo(0, 0); c.lineTo(size * (1 - k * 0.5), 0); c.stroke(); }
+      else if (p.shape === 'slash') { c.rotate(p.rot); c.strokeStyle = p.color; c.lineWidth = 4.5 * (1 - k) + 1; c.lineCap = 'round'; c.beginPath(); c.arc(-size * 0.6, 0, size, -0.9 + k * 0.5, 0.9 + k * 0.5); c.stroke(); }
+      else if (p.shape === 'chevron') { c.strokeStyle = p.color; c.lineWidth = 3; c.lineCap = 'round'; c.lineJoin = 'round'; c.beginPath(); c.moveTo(-size / 2, size / 3); c.lineTo(0, -size / 3); c.lineTo(size / 2, size / 3); c.stroke(); }
       else if (p.shape === 'plus') { c.fillStyle = p.color; c.fillRect(-size / 2, -size / 6, size, size / 3); c.fillRect(-size / 6, -size / 2, size / 3, size); }
       else if (p.shape === 'chip') { c.rotate(p.rot); c.fillStyle = p.color; c.fillRect(-size / 2, -size / 3, size, size * 0.66); c.strokeStyle = INK; c.lineWidth = 1; c.strokeRect(-size / 2, -size / 3, size, size * 0.66); }
       else if (p.shape === 'flake') { c.rotate(p.rot); c.strokeStyle = p.color; c.lineWidth = 1.8; c.lineCap = 'round'; for (let i = 0; i < 3; i++) { c.rotate(Math.PI / 3); c.beginPath(); c.moveTo(-size / 2, 0); c.lineTo(size / 2, 0); c.stroke(); } }

@@ -2,7 +2,7 @@
 
 export type UnitType = 'sainik' | 'dhanvi' | 'ashva' | 'tapasvi' | 'gaja';
 export type BuildingType = 'barracks' | 'archery' | 'stable' | 'ashram' | 'gajshala' | 'mine';
-export type SpellType = 'ulka' | 'amrit' | 'hima';
+export type SpellType = 'ulka' | 'amrit' | 'hima' | 'vega';
 
 export interface UnitDef {
   name: string;
@@ -50,15 +50,16 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
 
 export const BUILDING_ORDER: BuildingType[] = ['barracks', 'archery', 'stable', 'ashram', 'gajshala', 'mine'];
 
-export interface SpellDef { name: string; role: string; cooldown: number; radius: number; damage: number; heal: number; slowFor: number }
+export interface SpellDef { name: string; role: string; cooldown: number; radius: number; damage: number; heal: number; slowFor: number; hasteFor: number }
 
 export const SPELLS: Record<SpellType, SpellDef> = {
-  ulka:  { name: 'Ulka',  role: 'Meteor: area damage',   cooldown: 26, radius: 60, damage: 130, heal: 0,   slowFor: 0 },
-  amrit: { name: 'Amrit', role: 'Heals your soldiers',   cooldown: 32, radius: 80, damage: 0,   heal: 110, slowFor: 0 },
-  hima:  { name: 'Hima',  role: 'Frost: slows enemies',  cooldown: 38, radius: 90, damage: 0,   heal: 0,   slowFor: 6 },
+  ulka:  { name: 'Ulka',  role: 'Meteor: area damage',                 cooldown: 18, radius: 60,  damage: 130, heal: 0,   slowFor: 0, hasteFor: 0 },
+  amrit: { name: 'Amrit', role: 'Heals your soldiers',                 cooldown: 22, radius: 80,  damage: 0,   heal: 110, slowFor: 0, hasteFor: 0 },
+  hima:  { name: 'Hima',  role: 'Frost: slows enemies',                cooldown: 26, radius: 90,  damage: 0,   heal: 0,   slowFor: 6, hasteFor: 0 },
+  vega:  { name: 'Vega',  role: 'Haste: your soldiers move and strike faster', cooldown: 24, radius: 110, damage: 0, heal: 0, slowFor: 0, hasteFor: 7 },
 };
 
-export const SPELL_ORDER: SpellType[] = ['ulka', 'amrit', 'hima'];
+export const SPELL_ORDER: SpellType[] = ['ulka', 'amrit', 'hima', 'vega'];
 
 export const RULES = {
   tickRate: 10,             // simulation steps per second
@@ -80,6 +81,8 @@ export const RULES = {
   suddenDeathRecharge: 2.5,           // spells recharge this much faster once sudden death starts
   spellFirstReady: 12,      // seconds into the match before any spell can be cast
   slowFactor: 0.5,
+  hasteFactor: 1.6,         // move and attack speed multiplier while hasted
+  rallyX: 80,               // while holding, new soldiers wait this far outside their own gate
   suddenDeathAt: 360,       // seconds; from here gates crumble and their archers stop shooting
   suddenDeathDrain: 0.01,   // share of max gate HP lost per second
 };

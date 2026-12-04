@@ -146,16 +146,16 @@ function fortWalls(c: Ctx, p: PlayerId): void {
     const big = Math.abs(x) < 80;
     const r = big ? 32 : 26;
     c.fillStyle = 'rgba(40,30,15,0.3)'; ell(c, x + 5, 40, r * 1.1, 10); c.fill();
-    rr(c, x - r, -34, r * 2, 72, 8); tex(c, stone, 'brick', x - r, -34, r * 2, 72);
-    c.fillStyle = '#2A1A10'; rr(c, x - 3.5, -14, 7, 15, 3.5); c.fill();
-    c.fillStyle = 'rgba(255,255,255,0.25)'; c.fillRect(x - 3.5, -1, 7, 2);
-    ell(c, x, -34, r + 3, 11); tex(c, stoneTop, 'none', x - r - 3, -45, r * 2 + 6, 22);
-    c.beginPath(); c.moveTo(x - r + 2, -36); c.quadraticCurveTo(x - r + 4, -36 - r * 1.5, x, -44 - r * 1.5); c.quadraticCurveTo(x + r - 4, -36 - r * 1.5, x + r - 2, -36); c.closePath();
-    tex(c, t.main, 'none', x - r, -44 - r * 1.5, r * 2, r * 1.5 + 10);
-    c.strokeStyle = 'rgba(60,25,5,0.4)'; c.lineWidth = 1.2;
-    for (const k of [-0.55, 0, 0.55]) { c.beginPath(); c.moveTo(x + k * r, -37); c.quadraticCurveTo(x + k * r * 0.8, -36 - r * 1.2, x, -43 - r * 1.5); c.stroke(); }
-    c.fillStyle = t.light; c.beginPath(); c.ellipse(x - r * 0.38, -40 - r * 0.7, r * 0.13, r * 0.4, 0.3, 0, Math.PI * 2); c.fill();
-    c.fillStyle = '#E0A22A'; circle(c, x, -47 - r * 1.5, 4); c.fill(); c.strokeStyle = INK; c.lineWidth = 1.5; c.stroke();
+    rr(c, x - r, -34, r * 2, 72, 2); tex(c, stone, 'brick', x - r, -34, r * 2, 72);
+    c.fillStyle = '#2A1A10'; rr(c, x - 3, -16, 6, 16, 1); c.fill();
+    c.fillStyle = 'rgba(255,255,255,0.25)'; c.fillRect(x - 3, -2, 6, 2);
+    // Overhanging parapet with square teeth, then a steep pointed roof.
+    c.beginPath(); c.rect(x - r - 5, -46, r * 2 + 10, 14); tex(c, stoneTop, 'brick', x - r - 5, -46, r * 2 + 10, 14);
+    for (let k = -1; k <= 1; k++) { c.beginPath(); c.rect(x + k * (r * 0.72) - 5, -55, 10, 10); tex(c, stoneTop, 'none', x + k * (r * 0.72) - 5, -55, 10, 10, 1.6); }
+    c.beginPath(); c.moveTo(x - r - 2, -50); c.lineTo(x, -50 - r * 2.3); c.lineTo(x + r + 2, -50); c.closePath();
+    tex(c, t.main, 'tile', x - r - 2, -50 - r * 2.3, r * 2 + 4, r * 2.3);
+    c.fillStyle = t.dark; c.beginPath(); c.moveTo(x, -50 - r * 2.3); c.lineTo(x + r + 2, -50); c.lineTo(x + r * 0.3, -50); c.closePath(); c.globalAlpha = 0.28; c.fill(); c.globalAlpha = 1;
+    c.fillStyle = '#E0A22A'; circle(c, x, -52 - r * 2.3, 3.5); c.fill(); c.strokeStyle = INK; c.lineWidth = 1.5; c.stroke();
   }
   c.restore();
 }
@@ -318,7 +318,8 @@ export function drawGate(c: Ctx, p: PlayerId, hpFrac: number, shake: number, clo
   c.save();
   c.translate(GATE_X + shake, y); c.scale(ART, ART);
   // Arch.
-  rr(c, -46, -40, 92, 76, 10); tex(c, '#E6D3B0', 'brick', -46, -40, 92, 76);
+  rr(c, -46, -40, 92, 76, 3); tex(c, '#E6D3B0', 'brick', -46, -40, 92, 76);
+  for (let k = -2; k <= 2; k++) { c.beginPath(); c.rect(k * 19 - 6, -50, 12, 11); tex(c, '#EBD9B6', 'none', k * 19 - 6, -50, 12, 11, 1.6); }
   c.beginPath(); c.moveTo(-30, 34); c.lineTo(-30, -6); c.quadraticCurveTo(0, -44, 30, -6); c.lineTo(30, 34); c.closePath(); tex(c, hpFrac > 0 ? '#7A4E2A' : '#2A1A10', hpFrac > 0 ? 'plank' : 'none', -30, -44, 60, 80);
   if (hpFrac > 0) {
     c.strokeStyle = INK; c.lineWidth = 2; c.beginPath(); c.moveTo(0, -24); c.lineTo(0, 34); c.stroke();
@@ -328,14 +329,14 @@ export function drawGate(c: Ctx, p: PlayerId, hpFrac: number, shake: number, clo
     if (hpFrac < 0.33) { c.beginPath(); c.moveTo(20, -12); c.lineTo(8, 4); c.lineTo(18, 16); c.lineTo(10, 30); c.stroke(); }
   }
   // Banner over the arch.
-  rr(c, -24, -58, 48, 20, 4); fillStroke(c, t.main);
+  rr(c, -24, -34, 48, 18, 2); fillStroke(c, t.main);
   c.fillStyle = t.light;
-  if (p === 0) { circle(c, 0, -48, 5); c.fill(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; c.fillRect(Math.cos(a) * 8 - 1, -48 + Math.sin(a) * 8 - 1, 2, 2); } }
-  else { circle(c, 0, -48, 6); c.fill(); c.fillStyle = t.main; circle(c, 3, -50, 5); c.fill(); }
+  if (p === 0) { circle(c, 0, -25, 4.5); c.fill(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; c.fillRect(Math.cos(a) * 7.5 - 1, -25 + Math.sin(a) * 7.5 - 1, 2, 2); } }
+  else { circle(c, 0, -25, 5.5); c.fill(); c.fillStyle = t.main; circle(c, 3, -27, 4.6); c.fill(); }
   // Flags on the two gate towers.
   for (const fx of [-62, 62]) {
-    c.strokeStyle = INK; c.lineWidth = 2.5; c.beginPath(); c.moveTo(fx, -94); c.lineTo(fx, -126); c.stroke();
-    c.beginPath(); c.moveTo(fx, -126); c.lineTo(fx + 20 + Math.sin(clock * 4 + fx) * 3, -120); c.lineTo(fx, -112); c.closePath(); fillStroke(c, t.main, 1.5);
+    c.strokeStyle = INK; c.lineWidth = 2.5; c.beginPath(); c.moveTo(fx, -124); c.lineTo(fx, -152); c.stroke();
+    c.beginPath(); c.moveTo(fx, -152); c.quadraticCurveTo(fx + 12, -150 + Math.sin(clock * 5 + fx) * 3, fx + 22, -145 + Math.sin(clock * 5 + fx + 1) * 3); c.lineTo(fx, -138); c.closePath(); fillStroke(c, t.main, 1.5);
   }
   c.restore();
 }
@@ -476,7 +477,10 @@ export function drawSoldier(c: Ctx, type: UnitType, p: PlayerId, walk: number, i
   if (type === 'sainik') {
     legs(-3, 3, -14);
     c.save(); c.translate(0, -14); c.rotate(sway + hit * 0.25 - wind * 0.15); c.translate(0, 14);
-    body(t.main, -9, -34, 18, 22, 6); head(0, -40, 7, t.dark);
+    body(t.main, -9, -34, 18, 22, 6);
+    c.fillStyle = t.dark; c.fillRect(-8, -21, 16, 3); c.fillStyle = 'rgba(255,255,255,0.22)'; c.fillRect(-7, -32, 4, 16);
+    head(0, -40, 7, t.dark);
+    c.fillStyle = '#D8362B'; c.beginPath(); c.moveTo(-1, -48); c.quadraticCurveTo(-8, -55, -10, -47); c.lineTo(-3, -46); c.closePath(); c.fill(); c.strokeStyle = INK; c.lineWidth = 1.1; c.stroke();
     // Spear: pulled back on the wind-up, thrust forward on the strike.
     c.save(); c.translate(-wind * 9 + hit * 16, wind * 2 - hit * 4); c.rotate(hit * 0.55 - wind * 0.1);
     stick(4, -4, 20, -46, '#8A5A2B', 2.5);
@@ -487,7 +491,10 @@ export function drawSoldier(c: Ctx, type: UnitType, p: PlayerId, walk: number, i
   } else if (type === 'dhanvi') {
     legs(-3, 3, -14);
     c.save(); c.translate(0, -14); c.rotate(sway - wind * 0.12); c.translate(0, 14);
+    rr(c, -13, -36, 6, 18, 2); fillStroke(c, '#8A5A2B', 1.4);
+    c.strokeStyle = '#E9E4D8'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(-11.5, -36); c.lineTo(-12.5, -41); c.moveTo(-9, -36); c.lineTo(-8.5, -41.5); c.stroke();
     body(t.light, -8, -34, 16, 22, 6); c.fillStyle = t.main; c.fillRect(-7, -23, 14, 5);
+    c.strokeStyle = t.dark; c.lineWidth = 1.6; c.beginPath(); c.moveTo(-7, -33); c.lineTo(7, -18); c.stroke();
     head(0, -40, 7, t.main);
     // Bow: the string is drawn back on the wind-up and snaps forward on release.
     const pull = wind * 9 - hit * 2;
@@ -497,19 +504,56 @@ export function drawSoldier(c: Ctx, type: UnitType, p: PlayerId, walk: number, i
     if (wind > 0) { stick(12.5 - pull, -26, 30 - pull, -26, '#6B4A2B', 1.4); c.fillStyle = '#E9E4D8'; c.beginPath(); c.moveTo(34 - pull, -26); c.lineTo(29 - pull, -29); c.lineTo(29 - pull, -23); c.closePath(); c.fill(); }
     c.restore();
   } else if (type === 'ashva') {
-    const gallop = walk ? Math.sin(walk * 14 + id) : 0;
-    c.save(); c.rotate(gallop * 0.05 - hit * 0.06);
-    const hl = (x0: number, x1: number) => { c.strokeStyle = INK; c.lineWidth = 6; c.beginPath(); c.moveTo(x0, -22); c.lineTo(x1, 0); c.stroke(); c.strokeStyle = '#8A5632'; c.lineWidth = 3.5; c.beginPath(); c.moveTo(x0, -22); c.lineTo(x1, 0); c.stroke(); };
-    hl(-14, -18 - gallop * 7); hl(-6, -4 + gallop * 7); hl(10, 8 - gallop * 7); hl(16, 22 + gallop * 7);
-    ell(c, 0, -28, 24, 12); fillStroke(c, '#A66B3E', 1.6);
-    c.beginPath(); c.moveTo(14, -34); c.lineTo(28, -56); c.lineTo(38, -50); c.lineTo(34, -42); c.lineTo(22, -24); c.closePath(); fillStroke(c, '#A66B3E', 1.6);
-    c.fillStyle = INK; circle(c, 31, -50, 1.2); c.fill();
-    c.strokeStyle = '#4A2C16'; c.lineWidth = 4; c.beginPath(); c.moveTo(16, -40); c.lineTo(26, -56); c.moveTo(-23, -30); c.quadraticCurveTo(-34 - gallop * 3, -26, -32 - gallop * 4, -12); c.stroke();
-    body(t.main, -11, -41, 18, 12, 3); body(t.main, -8, -59, 14, 21, 5); head(-1, -64, 6, t.dark);
+    // Gallop: the horse rocks, stretches and gathers; legs swing as thigh + shin in two pairs.
+    const ph = walk ? walk * 15 + id : 0;
+    const run = walk ? 1 : 0;
+    const rock = Math.sin(ph) * 0.09 * run;
+    const lift = Math.abs(Math.sin(ph)) * 4 * run;
+    const horse = '#A8693A', horseD = '#7C4A26', mane = '#3F2513';
+    c.save(); c.translate(0, -lift); c.rotate(rock - hit * 0.08);
+    const leg = (hx: number, hy: number, phase: number, far: boolean) => {
+      const sw = run ? Math.sin(phase) : 0.08;
+      const thigh = sw * 0.85, fold = run ? Math.max(0, -Math.cos(phase)) * 1.1 : 0;
+      const kx = hx + Math.sin(thigh) * 12, ky = hy + Math.cos(thigh) * 12;
+      const fx = kx + Math.sin(thigh - fold) * 13, fy = ky + Math.cos(thigh - fold) * 13;
+      c.strokeStyle = INK; c.lineWidth = 6.5; c.beginPath(); c.moveTo(hx, hy); c.lineTo(kx, ky); c.lineTo(fx, fy); c.stroke();
+      c.strokeStyle = far ? horseD : horse; c.lineWidth = 4; c.beginPath(); c.moveTo(hx, hy); c.lineTo(kx, ky); c.lineTo(fx, fy); c.stroke();
+      c.strokeStyle = INK; c.lineWidth = 5; c.beginPath(); c.moveTo(fx, fy); c.lineTo(fx + 2.5, fy + 0.5); c.stroke();
+    };
+    // Far-side legs first, then the body, then the near-side legs.
+    leg(-15, -26, ph + 0.9, true); leg(15, -26, ph + 3.6, true);
+    // Tail streams out behind at speed.
+    c.strokeStyle = INK; c.lineWidth = 7; c.beginPath(); c.moveTo(-22, -32); c.quadraticCurveTo(-34 - run * 8, -34 + Math.sin(ph * 1.3) * 4 * run, -38 - run * 10, -20 - run * 6 + Math.sin(ph) * 3 * run); c.stroke();
+    c.strokeStyle = mane; c.lineWidth = 4.5; c.beginPath(); c.moveTo(-22, -32); c.quadraticCurveTo(-34 - run * 8, -34 + Math.sin(ph * 1.3) * 4 * run, -38 - run * 10, -20 - run * 6 + Math.sin(ph) * 3 * run); c.stroke();
+    // Barrel, chest and haunch.
+    c.beginPath(); c.moveTo(-23, -34); c.quadraticCurveTo(-26, -20, -16, -18); c.lineTo(12, -17); c.quadraticCurveTo(24, -20, 22, -34); c.quadraticCurveTo(10, -42, -8, -40); c.quadraticCurveTo(-18, -41, -23, -34); c.closePath(); fillStroke(c, horse, 1.6);
+    c.fillStyle = 'rgba(255,255,255,0.16)'; ell(c, -4, -35, 14, 3); c.fill();
+    c.fillStyle = 'rgba(60,30,10,0.22)'; ell(c, 0, -21, 16, 3); c.fill();
+    // Neck and head, reaching forward when galloping.
+    c.save(); c.translate(17, -34); c.rotate(-0.1 + run * 0.28 + Math.sin(ph) * 0.06 * run);
+    c.beginPath(); c.moveTo(-4, 4); c.lineTo(6, -22); c.lineTo(15, -23); c.quadraticCurveTo(24, -19, 25, -11); c.lineTo(21, -9); c.lineTo(13, -12); c.lineTo(9, 8); c.closePath(); fillStroke(c, horse, 1.6);
+    c.beginPath(); c.moveTo(7, -22); c.lineTo(9, -29); c.lineTo(12, -22); c.closePath(); fillStroke(c, horse, 1.4);
+    c.fillStyle = INK; circle(c, 16, -17, 1.3); c.fill(); circle(c, 23.5, -11.5, 0.8); c.fill();
+    c.strokeStyle = t.dark; c.lineWidth = 1.6; c.beginPath(); c.moveTo(13, -21); c.lineTo(20, -9.5); c.moveTo(20, -9.5); c.lineTo(2, -2); c.stroke();
+    c.strokeStyle = mane; c.lineWidth = 4; for (let k = 0; k < 4; k++) { c.beginPath(); c.moveTo(3 - k * 1.6, -18 + k * 5.5); c.lineTo(-3 - k * 1.2 - run * 3, -15 + k * 5.5 + Math.sin(ph + k) * 2 * run); c.stroke(); }
+    c.restore();
+    // Saddle cloth with trim.
+    rr(c, -12, -42, 20, 15, 3); fillStroke(c, t.main, 1.6);
+    c.fillStyle = t.light; c.fillRect(-11, -30.5, 18, 2.5);
+    c.fillStyle = '#E0A22A'; circle(c, -2, -35, 2); c.fill();
+    leg(-14, -24, ph, false); leg(14, -24, ph + 2.7, false);
+    // Rider: leans into the charge, cape flying.
+    c.save(); c.translate(-2, -42); c.rotate(run * 0.22 - wind * 0.2 + hit * 0.25);
+    c.beginPath(); c.moveTo(-5, -15); c.quadraticCurveTo(-16 - run * 8, -12 + Math.sin(ph * 1.2) * 3 * run, -18 - run * 10, -2 + Math.sin(ph) * 3 * run); c.lineTo(-6, -3); c.closePath(); fillStroke(c, t.dark, 1.4);
+    body(t.main, -6, -18, 13, 19, 4);
+    c.fillStyle = t.light; c.fillRect(-5, -8, 11, 2.5);
+    head(1, -23, 6, t.dark);
+    c.fillStyle = t.light; c.beginPath(); c.moveTo(-1, -30); c.quadraticCurveTo(-8 - run * 4, -34, -9 - run * 5, -28); c.lineTo(-2, -27); c.closePath(); c.fill(); c.strokeStyle = INK; c.lineWidth = 1.2; c.stroke();
     // Sword: raised on the wind-up, slashed down and forward on the strike.
-    c.save(); c.translate(5, -50); c.rotate(-0.95 - wind * 0.9 + hit * 2.1);
-    stick(0, 0, 26, 0, '#E9E4D8', 2.5); stick(3, -4, 3, 4, '#E0A22A', 2);
-    if (hit > 0.3) { c.strokeStyle = `rgba(255,255,255,${hit * 0.8})`; c.lineWidth = 3; c.beginPath(); c.arc(0, 0, 27, -1.2, 0); c.stroke(); }
+    c.save(); c.translate(6, -10); c.rotate(-0.9 - wind * 1.0 + hit * 2.2);
+    stick(0, 0, 25, 0, '#E9E4D8', 2.5); stick(3, -4, 3, 4, '#E0A22A', 2);
+    if (hit > 0.25) { c.strokeStyle = `rgba(255,255,255,${hit * 0.85})`; c.lineWidth = 3.5; c.beginPath(); c.arc(0, 0, 27, -1.5, 0.1); c.stroke(); }
+    c.restore();
     c.restore();
     c.restore();
   } else if (type === 'tapasvi') {
@@ -536,11 +580,14 @@ export function drawSoldier(c: Ctx, type: UnitType, p: PlayerId, walk: number, i
     rr(c, -34, -60, 62, 42, 18); fillStroke(c, '#ACA7A9', 1.6);
     c.strokeStyle = INK; c.lineWidth = 2.5; c.beginPath(); c.moveTo(-33, -46); c.quadraticCurveTo(-42, -40, -38 + lift * 3, -30); c.stroke();
     body(t.main, -24, -63, 40, 22, 4); c.fillStyle = t.light; c.fillRect(-23, -45, 38, 3.5);
+    c.fillStyle = '#E0A22A'; for (let k = 0; k < 4; k++) { c.beginPath(); c.moveTo(-18 + k * 10, -57); c.lineTo(-14 + k * 10, -53); c.lineTo(-18 + k * 10, -49); c.lineTo(-22 + k * 10, -53); c.closePath(); c.fill(); }
+    c.fillStyle = 'rgba(255,255,255,0.14)'; rr(c, -30, -58, 40, 8, 4); c.fill();
     body(t.dark, -16, -79, 24, 18, 4);
     c.beginPath(); c.moveTo(-18, -79); c.lineTo(-4, -91); c.lineTo(10, -79); c.closePath(); fillStroke(c, t.light, 1.6);
     // Head: rears back on the wind-up, rams forward with the tusks on the strike.
     c.save(); c.translate(-wind * 6 + hit * 12, -wind * 5 + hit * 3); c.rotate(-wind * 0.2 + hit * 0.15);
     circle(c, 30, -48, 18); fillStroke(c, '#ACA7A9', 1.6);
+    c.beginPath(); c.moveTo(24, -64); c.lineTo(38, -62); c.lineTo(34, -50); c.closePath(); fillStroke(c, t.main, 1.3); c.fillStyle = '#E0A22A'; circle(c, 32, -59, 2.2); c.fill();
     const tr = wind * 16 - hit * 4;
     c.strokeStyle = INK; c.lineWidth = 12; c.beginPath(); c.moveTo(42, -42); c.quadraticCurveTo(54, -26 - tr, 46 + tr * 0.4, -10 - tr * 1.6); c.stroke();
     c.strokeStyle = '#ACA7A9'; c.lineWidth = 9; c.beginPath(); c.moveTo(42, -42); c.quadraticCurveTo(54, -26 - tr, 46 + tr * 0.4, -10 - tr * 1.6); c.stroke();

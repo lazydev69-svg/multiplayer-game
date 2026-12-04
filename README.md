@@ -22,6 +22,8 @@ npm run balance    # computer-vs-computer win rates and counter table
 - Your fort is at the bottom. Tap an empty plot, pick a building from the ring.
 - Buildings train soldiers on a timer forever. Tap a building to upgrade (up to level 3) or sell it.
 - Spells are on the left: tap one, then tap the road. The green arrow beside a spell upgrades it (3 levels: stronger and faster to recharge).
+- Four spells: Ulka (meteor), Amrit (heal), Hima (frost), Vega (haste for your soldiers).
+- HOLD keeps new soldiers gathered outside your gate; CHARGE sends them all together.
 - Drag, scroll, use the minimap or the arrow keys to move around. Space jumps between forts.
 - From 6:00 both gates crumble and spells recharge 2.5x faster. If they fall together, the army holding more of the road wins.
 

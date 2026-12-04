@@ -167,7 +167,8 @@ window.addEventListener('keydown', e => {
   if (k === 'arrowup' || k === 'w') renderer.pan(-70);
   else if (k === 'arrowdown' || k === 's') renderer.pan(70);
   else if (e.repeat) return;
-  else if (k >= '1' && k <= '3') { const sp = SPELL_ORDER[Number(k) - 1]; armed === sp ? disarm() : arm(sp); }
+  else if (k >= '1' && k <= '4') { const sp = SPELL_ORDER[Number(k) - 1]; armed === sp ? disarm() : arm(sp); }
+  else if (k === 'h') toggleHold();
   else if (k === 'escape') { disarm(); ring = null; }
   else if (k === 'p') togglePause();
   else if (k === ' ') { e.preventDefault(); renderer.centreOn(renderer.camY + renderer.viewH / 2 > WORLD_H / 2 ? WALL_Y[1] : WALL_Y[0] + 150); }
@@ -187,9 +188,23 @@ function start(): void {
   disarm(); ring = null;
   paused = false; speed = 1; $('speed').textContent = '▶▶'; $('speed').classList.remove('on');
   everBuilt = false; resultShown = false; endedAt = -1;
+  holding = false; paintHold();
   stats.built = stats.trained = stats.destroyed = stats.lost = 0;
   hint('Tap a glowing plot inside your fort to build');
   show(null);
+}
+
+let holding = false;
+function toggleHold(): void {
+  if (!driver || driver.state.winner !== null) return;
+  holding = !holding;
+  driver.send({ type: 'hold', on: holding });
+  paintHold();
+}
+function paintHold(): void {
+  $('hold').classList.toggle('on', holding);
+  $('hold-label').textContent = holding ? 'CHARGE!' : 'HOLD';
+  $('hold-sub').textContent = holding ? 'army is gathering' : 'gather the army';
 }
 
 function togglePause(): void {
@@ -209,6 +224,7 @@ $('rematch').addEventListener('click', start);
 $('tomenu').addEventListener('click', () => { driver = null; show('menu'); });
 $('quit').addEventListener('click', () => { driver = null; show('menu'); });
 $('pause').addEventListener('click', togglePause);
+$('hold').addEventListener('click', toggleHold);
 $('speed').addEventListener('click', () => { speed = speed === 1 ? 2 : 1; $('speed').classList.toggle('on', speed === 2); });
 
 function showResult(s: GameState, me: PlayerId): void {
