@@ -1,0 +1,24 @@
+{
+  "name": "durg-yuddh",
+  "version": "1.0.0",
+  "description": "1v1 castle siege game (prototype). Shared rules engine + browser client.",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "test": "vitest run",
+    "balance": "tsx test/balance.ts"
+  },
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vite-plugin-singlefile": "^2.3.4",
+    "vitest": "^5.1.2"
+  },
+  "private": true,
+  "type": "module"
+}

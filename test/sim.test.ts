@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { BUILDINGS, RULES } from '../sim/data';
+import { createBot } from '../sim/bot';
+import { createGame, incomeOf, step, whyNot, GameState, Input } from '../sim/sim';
+
+function run(s: GameState, seconds: number, inputs: [Input[], Input[]] = [[], []]) {
+  step(s, inputs);
+  for (let i = 1; i < seconds * RULES.tickRate; i++) step(s, [[], []]);
+}
+
+describe('economy', () => {
+  it('pays base income', () => {
+    const s = createGame();
+    run(s, 10);
+    expect(s.players[0].gold).toBeCloseTo(RULES.startGold + 10 * RULES.goldPerSec, 5);
+  });
+  it('refuses what you cannot afford and plots that are taken', () => {
+    const s = createGame();
+    s.players[0].gold = 50;
+    expect(whyNot(s, 0, { type: 'build', plot: 0, building: 'barracks' })).toBe('not enough gold');
+    s.players[0].gold = 500;
+    run(s, 1, [[{ type: 'build', plot: 0, building: 'barracks' }], []]);
+    expect(whyNot(s, 0, { type: 'build', plot: 0, building: 'archery' })).toBe('plot taken');
+    expect(whyNot(s, 0, { type: 'build', plot: 99, building: 'archery' })).toBe('bad plot');
+  });
+  it('a finished mine raises income, and selling refunds half', () => {
+    const s = createGame();
+    run(s, BUILDINGS.mine.buildTime + 1, [[{ type: 'build', plot: 3, building: 'mine' }], []]);
+    expect(incomeOf(s, 0)).toBeCloseTo(RULES.goldPerSec + BUILDINGS.mine.income, 5);
+    const before = s.players[0].gold;
+    step(s, [[{ type: 'sell', plot: 3 }], []]);
+    expect(s.players[0].gold).toBeGreaterThan(before + BUILDINGS.mine.cost * RULES.sellRefund - 1);
+    expect(s.players[0].plots[3]).toBeNull();
+  });
+});
+
+describe('buildings and soldiers', () => {
+  it('a barracks keeps sending soldiers down the road', () => {
+    const s = createGame();
+    run(s, 30, [[{ type: 'build', plot: 0, building: 'barracks' }], []]);
+    const mine = s.units.filter(u => u.owner === 0);
+    expect(mine.length).toBeGreaterThanOrEqual(3);
+    expect(Math.max(...mine.map(u => u.x))).toBeGreaterThan(100);
+  });
+  it('an unopposed army breaks the gate', () => {
+    const s = createGame();
+    s.players[0].gold = 5000;
+    step(s, [[{ type: 'build', plot: 0, building: 'gajshala' }, { type: 'build', plot: 1, building: 'gajshala' }, { type: 'build', plot: 2, building: 'barracks' }], []]);
+    for (let i = 0; i < 4000 && s.winner === null; i++) step(s, [[], []]);
+    expect(s.winner).toBe(0);
+  });
+  it('upgraded buildings train tougher soldiers', () => {
+    const s = createGame();
+    s.players[0].gold = 5000;
+    run(s, 5, [[{ type: 'build', plot: 0, building: 'barracks' }], []]);
+    run(s, 30, [[{ type: 'upgrade', plot: 0 }], []]);
+    expect(s.units.some(u => u.owner === 0 && u.level === 2 && u.maxHp > 90)).toBe(true);
+  });
+  it('mirror play is fair: identical commands end in a draw', () => {
+    const s = createGame();
+    const cmd: Input[] = [{ type: 'build', plot: 0, building: 'barracks' }, { type: 'build', plot: 1, building: 'archery' }];
+    step(s, [cmd, cmd]);
+    while (s.winner === null && s.time < 900) step(s, [[], []]);
+    expect(s.winner).toBe('draw');
+  });
+});
+
+describe('full match', () => {
+  it('two bots always finish, and the same seeds replay identically', () => {
+    const play = (seed: number) => {
+      const s = createGame();
+      const a = createBot(0, 'hard', seed), b = createBot(1, 'hard', seed + 99);
+      while (s.winner === null && s.time < 900) step(s, [a.think(s), b.think(s)]);
+      return s;
+    };
+    const one = play(7), two = play(7);
+    expect(one.winner).not.toBeNull();
+    expect(one.time).toBe(two.time);
+    expect(one.winner).toBe(two.winner);
+  });
+});

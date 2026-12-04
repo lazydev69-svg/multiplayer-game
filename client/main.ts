@@ -1,0 +1,285 @@
+// Browser entry point: menu, game loop, input. The match itself is run by ../sim.
+//
+// The loop only ever talks to a "driver": something that takes my commands and hands back the
+// state after each step. Today the only driver is LocalDriver, which runs the sim in the browser
+// against the computer. Online play adds a second driver that sends commands to the server and
+// receives states, and nothing else in this file has to change.
+
+import { RULES, SPELLS, SPELL_ORDER, SpellType } from '../sim/data';
+import { Bot, Difficulty, createBot } from '../sim/bot';
+import { GameEvent, GameState, Input, PlayerId, createGame, incomeOf, step, suddenDeath } from '../sim/sim';
+import { PLOT_R, WALL_Y, WORLD_H, WORLD_W, nearestRoad, plotPos } from './map';
+import { Renderer, Ring } from './render';
+
+interface Driver {
+  readonly me: PlayerId;
+  state: GameState;
+  send(input: Input): void;
+  /** Advance by real time; calls onStep after every simulation step. Returns 0..1 progress into the next step. */
+  advance(dt: number, onStep: (events: GameEvent[]) => void): number;
+}
+
+class LocalDriver implements Driver {
+  readonly me: PlayerId = 0;
+  state = createGame();
+  private pending: Input[] = [];
+  private acc = 0;
+  private bot: Bot;
+  constructor(difficulty: Difficulty) { this.bot = createBot(1, difficulty, (Date.now() % 100000) + 1); }
+  send(input: Input): void { this.pending.push(input); }
+  advance(dt: number, onStep: (events: GameEvent[]) => void): number {
+    const stepLen = 1 / RULES.tickRate;
+    this.acc += Math.min(dt, 0.5);
+    while (this.acc >= stepLen && this.state.winner === null) {
+      const events = step(this.state, [this.pending, this.bot.think(this.state)]);
+      this.pending = [];
+      this.acc -= stepLen;
+      onStep(events);
+    }
+    return this.state.winner === null ? this.acc / stepLen : 1;
+  }
+}
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const canvas = $<HTMLCanvasElement>('map');
+const ctx = canvas.getContext('2d')!;
+const mini = $<HTMLCanvasElement>('mini');
+const miniCtx = mini.getContext('2d')!;
+const renderer = new Renderer(ctx, canvas);
+
+let driver: Driver | null = null;
+let difficulty: Difficulty = 'normal';
+let armed: SpellType | null = null;
+let ring: Ring | null = null;
+let aim = { x: WORLD_W / 2, y: WORLD_H / 2 };
+let paused = false;
+let speed = 1;
+let last = performance.now();
+let everBuilt = false;
+let resultShown = false;
+const stats = { built: 0, trained: 0, destroyed: 0, lost: 0 };
+
+// ---------- sizing
+
+function resize(): void {
+  const r = canvas.getBoundingClientRect();
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  renderer.dpr = dpr;
+  canvas.width = Math.max(2, Math.round(r.width * dpr));
+  canvas.height = Math.max(2, Math.round(r.height * dpr));
+  renderer.layout();
+  $('minibox').hidden = renderer.viewH >= WORLD_H;
+}
+new ResizeObserver(resize).observe(canvas);
+
+function eventToMap(e: { clientX: number; clientY: number }): { x: number; y: number } {
+  const r = canvas.getBoundingClientRect();
+  return renderer.toMap(((e.clientX - r.left) / r.width) * canvas.width, ((e.clientY - r.top) / r.height) * canvas.height);
+}
+
+// ---------- spells
+
+const spellBtns = new Map<SpellType, { el: HTMLButtonElement; cd: HTMLElement }>();
+SPELL_ORDER.forEach((sp, i) => {
+  const el = document.createElement('button');
+  el.className = `spell ${sp}`;
+  el.title = `${SPELLS[sp].name}: ${SPELLS[sp].role} (key ${i + 1})`;
+  el.innerHTML = `<span class="glyph"></span><span class="nm">${SPELLS[sp].name}</span><span class="cd"></span>`;
+  el.addEventListener('click', () => { armed === sp ? disarm() : arm(sp); });
+  $('spells').appendChild(el);
+  spellBtns.set(sp, { el, cd: el.querySelector('.cd') as HTMLElement });
+});
+
+function arm(sp: SpellType): void {
+  if (!driver || driver.state.players[driver.me].spellCd[sp] > 0) return;
+  armed = sp; ring = null;
+  hint(`Tap the road to cast ${SPELLS[sp].name}`);
+}
+function disarm(): void { armed = null; hint(''); }
+function hint(text: string): void { $('hint').textContent = text; $('hint').hidden = !text; }
+
+// ---------- pointer: drag pans the map, a tap acts
+
+let down: { x: number; y: number; cam: number; moved: boolean } | null = null;
+canvas.addEventListener('pointerdown', e => {
+  canvas.setPointerCapture(e.pointerId);
+  down = { x: e.clientX, y: e.clientY, cam: renderer.camY, moved: false };
+  aim = eventToMap(e);
+});
+canvas.addEventListener('pointermove', e => {
+  aim = eventToMap(e);
+  if (!down) return;
+  const dy = e.clientY - down.y;
+  if (!down.moved && Math.hypot(e.clientX - down.x, dy) > 9) down.moved = true;
+  if (down.moved) {
+    const r = canvas.getBoundingClientRect();
+    renderer.camY = down.cam - (dy / r.height) * renderer.viewH;
+    renderer.layout();
+  }
+});
+canvas.addEventListener('pointerup', e => {
+  const wasTap = down && !down.moved;
+  down = null;
+  if (wasTap) tap(eventToMap(e));
+});
+canvas.addEventListener('pointercancel', () => { down = null; });
+canvas.addEventListener('wheel', e => { e.preventDefault(); renderer.pan(e.deltaY * 0.9); }, { passive: false });
+
+function tap(p: { x: number; y: number }): void {
+  if (!driver || driver.state.winner !== null) return;
+  const s = driver.state, me = driver.me;
+  if (armed) {
+    const near = nearestRoad(p.x, p.y);
+    if (near.dist < 130) { driver.send({ type: 'spell', spell: armed, x: near.s }); disarm(); }
+    else disarm();
+    return;
+  }
+  if (ring) {
+    const it = renderer.hitRing(ring, p.x, p.y);
+    if (it) {
+      if (!it.enabled) return;
+      if (it.kind === 'upgrade') driver.send({ type: 'upgrade', plot: ring.plot });
+      else if (it.kind === 'sell') driver.send({ type: 'sell', plot: ring.plot });
+      else { driver.send({ type: 'build', plot: ring.plot, building: it.kind }); everBuilt = true; stats.built++; }
+      ring = null;
+      return;
+    }
+    ring = null;
+  }
+  for (let i = 0; i < RULES.plots; i++) {
+    const q = plotPos(me, i);
+    const built = s.players[me].plots[i] !== null;
+    const hit = built ? Math.abs(p.x - q.x) < 50 && p.y > q.y - 90 && p.y < q.y + 26 : Math.hypot(p.x - q.x, (p.y - q.y) / 0.7) < PLOT_R + 8;
+    if (hit) { ring = renderer.ringFor(s, me, i); return; }
+  }
+}
+
+mini.addEventListener('pointerdown', e => {
+  const r = mini.getBoundingClientRect();
+  renderer.centreOn(((e.clientY - r.top) / r.height) * WORLD_H);
+});
+
+window.addEventListener('keydown', e => {
+  if (!driver) return;
+  const k = e.key.toLowerCase();
+  if (k === 'arrowup' || k === 'w') renderer.pan(-70);
+  else if (k === 'arrowdown' || k === 's') renderer.pan(70);
+  else if (e.repeat) return;
+  else if (k >= '1' && k <= '3') { const sp = SPELL_ORDER[Number(k) - 1]; armed === sp ? disarm() : arm(sp); }
+  else if (k === 'escape') { disarm(); ring = null; }
+  else if (k === 'p') togglePause();
+  else if (k === ' ') { e.preventDefault(); renderer.centreOn(renderer.camY + renderer.viewH / 2 > WORLD_H / 2 ? WALL_Y[1] : WALL_Y[0] + 150); }
+});
+
+// ---------- screens
+
+function show(id: 'menu' | 'result' | null): void {
+  $('menu').hidden = id !== 'menu';
+  $('result').hidden = id !== 'result';
+  $('hud').hidden = id === 'menu';
+}
+
+function start(): void {
+  driver = new LocalDriver(difficulty);
+  renderer.reset(); resize();
+  disarm(); ring = null;
+  paused = false; speed = 1; $('speed').textContent = '▶▶'; $('speed').classList.remove('on');
+  everBuilt = false; resultShown = false;
+  stats.built = stats.trained = stats.destroyed = stats.lost = 0;
+  hint('Tap a glowing plot inside your fort to build');
+  show(null);
+}
+
+function togglePause(): void {
+  if (!driver || driver.state.winner !== null) return;
+  paused = !paused;
+  $('pause').textContent = paused ? '▶' : 'II';
+}
+
+document.querySelectorAll<HTMLButtonElement>('[data-diff]').forEach(b => {
+  b.addEventListener('click', () => {
+    difficulty = b.dataset.diff as Difficulty;
+    document.querySelectorAll('[data-diff]').forEach(o => o.classList.toggle('on', o === b));
+  });
+});
+$('play').addEventListener('click', start);
+$('rematch').addEventListener('click', start);
+$('tomenu').addEventListener('click', () => { driver = null; show('menu'); });
+$('quit').addEventListener('click', () => { driver = null; show('menu'); });
+$('pause').addEventListener('click', togglePause);
+$('speed').addEventListener('click', () => { speed = speed === 1 ? 2 : 1; $('speed').classList.toggle('on', speed === 2); });
+
+function showResult(s: GameState, me: PlayerId): void {
+  resultShown = true; ring = null; disarm();
+  const won = s.winner === me, draw = s.winner === 'draw';
+  $('result-title').textContent = draw ? 'Draw' : won ? 'Vijay!' : 'Parajay';
+  $('result-title').className = draw ? '' : won ? 'won' : 'lost';
+  const gate = Math.round((s.players[me].gateHp / RULES.gateHp) * 100);
+  const stars = won ? (gate >= 75 ? 3 : gate >= 40 ? 2 : 1) : 0;
+  $('stars').textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+  const m = Math.floor(s.time / 60), sec = Math.floor(s.time % 60);
+  $('result-sub').textContent = draw ? 'Both gates fell together.' : won ? 'The enemy gate is broken.' : 'Your gate has fallen.';
+  $('st-time').textContent = `${m}:${String(sec).padStart(2, '0')}`;
+  $('st-built').textContent = String(stats.built);
+  $('st-trained').textContent = String(stats.trained);
+  $('st-destroyed').textContent = String(stats.destroyed);
+  $('st-gate').textContent = `${gate}%`;
+  show('result');
+  $('hud').hidden = true;
+}
+
+// ---------- loop
+
+function onStep(d: Driver, events: GameEvent[]): void {
+  renderer.afterStep(d.state, events);
+  for (const e of events) {
+    if (e.type === 'spawn' && e.owner === d.me) stats.trained++;
+    if (e.type === 'death') { if (e.owner === d.me) stats.lost++; else stats.destroyed++; }
+  }
+}
+
+function updateHud(s: GameState, me: PlayerId): void {
+  const pl = s.players[me], foe = s.players[1 - me];
+  $('gold').textContent = String(Math.floor(pl.gold));
+  $('income').textContent = `+${incomeOf(s, me).toFixed(1).replace('.0', '')}/s`;
+  $('hp-me').style.width = `${Math.max(0, (pl.gateHp / RULES.gateHp) * 100)}%`;
+  $('hp-foe').style.width = `${Math.max(0, (foe.gateHp / RULES.gateHp) * 100)}%`;
+  const m = Math.floor(s.time / 60), sec = Math.floor(s.time % 60);
+  $('clock').textContent = `${m}:${String(sec).padStart(2, '0')}`;
+  $('clock').classList.toggle('sd', suddenDeath(s));
+  for (const [sp, b] of spellBtns) {
+    const cd = pl.spellCd[sp];
+    b.el.disabled = cd > 0;
+    b.cd.textContent = cd > 0 ? String(Math.ceil(cd)) : '';
+    b.el.classList.toggle('armed', armed === sp);
+  }
+  if (everBuilt && !armed && $('hint').textContent?.startsWith('Tap a glowing')) hint('');
+  if (suddenDeath(s) && !armed && !$('hint').textContent) hint('Pralay! Both gates are crumbling');
+}
+
+function frame(now: number): void {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  const d = driver;
+  if (d) {
+    let alpha = 1;
+    if (!paused) alpha = d.advance(dt * speed, ev => onStep(d, ev));
+    if (ring) ring = renderer.ringFor(d.state, d.me, ring.plot);   // keep costs and greying live
+    renderer.draw(d.state, alpha, paused ? 0 : dt, d.me, ring, armed ? { spell: armed, x: aim.x, y: aim.y } : null, !everBuilt);
+    if (!$('minibox').hidden) renderer.drawMinimap(miniCtx, mini.width, mini.height, d.state);
+    updateHud(d.state, d.me);
+    if (d.state.winner !== null && !resultShown) showResult(d.state, d.me);
+  } else {
+    renderer.camY += dt * 18 * idleDir;
+    if (renderer.camY <= 0 || renderer.camY >= WORLD_H - renderer.viewH) idleDir = -idleDir;
+    renderer.draw(idle, 1, dt, 0, null, null, false);
+  }
+  requestAnimationFrame(frame);
+}
+
+let idleDir = -1;
+const idle = createGame();
+mini.width = 90; mini.height = 170;
+resize();
+show('menu');
+requestAnimationFrame(frame);
