@@ -36,12 +36,12 @@ export function createBot(me: PlayerId, difficulty: Difficulty, seed = 1): Bot {
   let want: BuildingType | null = null;
 
   function countBuildings(s: GameState, p: PlayerId): Record<BuildingType, number> {
-    const c: Record<BuildingType, number> = { barracks: 0, archery: 0, stable: 0, ashram: 0, gajshala: 0, mine: 0, lohar: 0, yagya: 0, sabha: 0 };
+    const c: Record<BuildingType, number> = { barracks: 0, archery: 0, stable: 0, ashram: 0, gajshala: 0, yantrashala: 0, garudshala: 0, mine: 0, lohar: 0, yagya: 0, sabha: 0 };
     for (const b of s.players[p].plots) if (b) c[b.type]++;
     return c;
   }
   function countUnits(s: GameState, p: PlayerId): Record<UnitType, number> {
-    const c: Record<UnitType, number> = { sainik: 0, dhanvi: 0, ashva: 0, tapasvi: 0, gaja: 0 };
+    const c: Record<UnitType, number> = { sainik: 0, dhanvi: 0, ashva: 0, tapasvi: 0, gaja: 0, yantra: 0, garuda: 0 };
     for (const u of s.units) if (u.owner === p) c[u.type]++;
     return c;
   }
@@ -77,10 +77,10 @@ export function createBot(me: PlayerId, difficulty: Difficulty, seed = 1): Bot {
     const mine = countBuildings(s, me);
     const theirs = countBuildings(s, enemy);
     const foes = countUnits(s, enemy);
-    const total = mine.barracks + mine.archery + mine.stable + mine.ashram + mine.gajshala;
+    const total = mine.barracks + mine.archery + mine.stable + mine.ashram + mine.gajshala + mine.yantrashala + mine.garudshala;
     if (total === 0) return 'barracks';
     if (!cfg.counters || rng() < cfg.mistakes) {
-      const pool: BuildingType[] = ['barracks', 'barracks', 'archery', 'archery', 'stable', 'ashram', 'gajshala'];
+      const pool: BuildingType[] = ['barracks', 'barracks', 'archery', 'archery', 'stable', 'ashram', 'gajshala', 'yantrashala', 'garudshala'];
       return pool[Math.floor(rng() * pool.length)];
     }
     if (total === 1) return 'archery';
@@ -88,6 +88,13 @@ export function createBot(me: PlayerId, difficulty: Difficulty, seed = 1): Bot {
     // One blacksmith once the army is going: its researches lift every soldier.
     if (cfg.upgrades && mine.lohar === 0 && total >= 4 && threat(s) < 0.6) return 'lohar';
     // Answer what the enemy is fielding (their buildings tell us what is coming).
+    // Flyers can only be shot down: make sure there are archers.
+    if ((theirs.garudshala >= 1 || foes.garuda >= 1) && mine.archery < theirs.garudshala + 1) return 'archery';
+    // Their siege engines outrange the walls: cavalry rides them down.
+    if ((theirs.yantrashala >= 1 || foes.yantra >= 1) && mine.stable < 1) return 'stable';
+    // No bows on their side: flyers go untouched. Walls full of towers: bring a siege engine.
+    if (total >= 3 && theirs.archery + theirs.ashram === 0 && mine.garudshala < 1) return 'garudshala';
+    if (total >= 4 && s.players[enemy].towers.filter(t => t).length >= 2 && mine.yantrashala < 1) return 'yantrashala';
     const ranged = theirs.archery + theirs.ashram, foesRanged = foes.dhanvi + foes.tapasvi;
     if ((ranged >= 2 || foesRanged >= 4) && mine.stable < Math.ceil(ranged / 2)) return 'stable';
     if ((theirs.gajshala >= 1 || foes.gaja >= 2) && mine.ashram < theirs.gajshala + 1) return 'ashram';

@@ -25,7 +25,7 @@ export interface Ring { target: 'plot' | 'tower'; index: number; x: number; y: n
 const SPELL_COLOR: Record<SpellType, string> = { ulka: '#F2552C', amrit: '#3FB86B', hima: '#6CC8F2', vega: '#FFC93C' };
 const RING_R = 82;
 const ITEM_R = 27;
-const SHORT: Record<BuildingType, string> = { barracks: 'Soldier', archery: 'Archer', stable: 'Cavalry', ashram: 'Sage', gajshala: 'Elephant', mine: 'Mine', lohar: 'Smith', yagya: 'Magic', sabha: 'Council' };
+const SHORT: Record<BuildingType, string> = { barracks: 'Soldier', archery: 'Archer', stable: 'Cavalry', ashram: 'Sage', gajshala: 'Elephant', yantrashala: 'Siege', garudshala: 'Flyer', mine: 'Mine', lohar: 'Smith', yagya: 'Magic', sabha: 'Council' };
 const UNIT_K = 0.5;          // soldiers are drawn at half their design size
 const ATTACK_ANIM = 0.42;   // seconds a strike animation lasts
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -125,8 +125,9 @@ export class Renderer {
         if (!a || !b) continue;
         if (e.ranged) {
           const orb = a.u.type === 'tapasvi';
+          const bolt = a.u.type === 'yantra';
           // The shot leaves when the strike part of the animation plays, not at the wind-up.
-          this.shots.push({ kind: orb ? 'orb' : 'arrow', x0: a.x + (b.x > a.x ? 8 : -8), y0: a.y - (orb ? 36 : 18), x1: b.x, y1: b.y - 14, t: -ATTACK_ANIM * 0.35, life: orb ? 0.34 : 0.24, arc: orb ? 14 : 26, r: UNITS[a.u.type].splash, level: a.u.level });
+          this.shots.push({ kind: orb ? 'orb' : 'arrow', x0: a.x + (b.x > a.x ? 8 : -8), y0: a.y - (orb ? 36 : 18), x1: b.x, y1: b.y - 14, t: -ATTACK_ANIM * 0.35, life: orb ? 0.34 : bolt ? 0.3 : 0.24, arc: orb ? 14 : bolt ? 10 : 26, r: UNITS[a.u.type].splash, level: a.u.level });
         } else {
           const mx = (a.x * 0.3 + b.x * 0.7), my = (a.y * 0.3 + b.y * 0.7) - 16;
           this.sparks(mx, my, a.u.type === 'gaja' ? 7 : 4, '#FFFFFF', a.u.type === 'gaja' ? 170 : 110);
@@ -270,15 +271,16 @@ export class Renderer {
     if (!b) {
       // Front row: troop buildings only. Back row: those plus the mine and the research buildings.
       const kinds = BUILDING_ORDER.filter(k => plot >= RULES.frontPlots || !BUILDINGS[k].support);
-      const rad = (kinds.length > 6 ? 108 : RING_R) * f;
-      const c2 = kinds.length > 6 ? this.ringCentre(plotPos(me, plot), 108) : { cx, cy };
+      const wide = kinds.length > 9 ? 132 : kinds.length > 6 ? 108 : RING_R;
+      const rad = wide * f;
+      const c2 = wide > RING_R ? this.ringCentre(plotPos(me, plot), wide) : { cx, cy };
       kinds.forEach((kind, i) => {
         const a = -Math.PI / 2 + (i * Math.PI * 2) / kinds.length;
         const cost = BUILDINGS[kind].cost;
         items.push({ kind, x: c2.cx + Math.cos(a) * rad, y: c2.cy + Math.sin(a) * rad, label: String(cost), sub: SHORT[kind], enabled: gold >= cost });
       });
       if (multi) items.push({ kind: buildRoute ? 'lane1' : 'lane0', x: c2.cx, y: c2.cy, label: `Road ${buildRoute + 1}`, sub: 'tap to switch', enabled: true });
-      return { target: 'plot', index: plot, x: c2.cx, y: c2.cy, items, title: 'Build', wheel: rad / f };
+      return { target: 'plot', index: plot, x: c2.cx, y: c2.cy, items, title: 'Build', wheel: wide > RING_R ? wide : undefined };
     }
     // A built building: its options fan out in an arc above it.
     const opts: Omit<RingItem, 'x' | 'y'>[] = [];

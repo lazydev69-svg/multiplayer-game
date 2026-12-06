@@ -418,6 +418,16 @@ export function drawIcon(c: Ctx, kind: BuildingType | TowerType | ResearchId | '
   } else if (kind === 'ashram') {
     c.fillStyle = '#FFE27A'; c.beginPath(); c.moveTo(0, -10); c.quadraticCurveTo(8, -1, 5, 6); c.quadraticCurveTo(0, 11, -5, 6); c.quadraticCurveTo(-8, -1, 0, -10); c.fill();
     c.fillStyle = '#F2852C'; c.beginPath(); c.moveTo(0, -3); c.quadraticCurveTo(4, 2, 2.5, 6); c.quadraticCurveTo(0, 8.5, -2.5, 6); c.quadraticCurveTo(-4, 2, 0, -3); c.fill();
+  } else if (kind === 'yantrashala') {
+    // A ballista: bow arms across a stock, on a wheel.
+    c.strokeStyle = '#E9E4D8'; c.lineWidth = 2.6; c.beginPath(); c.arc(-2, -2, 10, -1.2, 1.2); c.stroke();
+    c.strokeStyle = '#C9A46A'; c.lineWidth = 3; c.beginPath(); c.moveTo(-9, -2); c.lineTo(10, -2); c.stroke();
+    c.fillStyle = '#E9E4D8'; c.beginPath(); c.moveTo(13, -2); c.lineTo(8, -5); c.lineTo(8, 1); c.closePath(); c.fill();
+    c.strokeStyle = '#C9A46A'; c.lineWidth = 2; circle(c, -3, 7, 3.6); c.stroke();
+  } else if (kind === 'garudshala') {
+    // Spread wings.
+    c.fillStyle = '#F2C230'; c.beginPath(); c.moveTo(0, 2); c.quadraticCurveTo(-7, -10, -13, -5); c.quadraticCurveTo(-9, -3, -8, 2); c.quadraticCurveTo(-4, 0, 0, 6); c.quadraticCurveTo(4, 0, 8, 2); c.quadraticCurveTo(9, -3, 13, -5); c.quadraticCurveTo(7, -10, 0, 2); c.closePath(); c.fill();
+    c.fillStyle = '#FFFFFF'; circle(c, 0, -3, 3); c.fill(); c.fillStyle = '#E5533C'; c.beginPath(); c.moveTo(0, -1); c.lineTo(-2, 3); c.lineTo(2, 3); c.closePath(); c.fill();
   } else if (kind === 'gajshala') {
     c.fillStyle = '#B8B3B5'; circle(c, 0, -2, 7.5); c.fill(); ell(c, -8, -3, 4, 6); c.fill(); ell(c, 8, -3, 4, 6); c.fill();
     c.strokeStyle = '#B8B3B5'; c.lineWidth = 4; c.beginPath(); c.moveTo(0, 3); c.quadraticCurveTo(0, 10, 4, 10); c.stroke();
@@ -541,6 +551,28 @@ export function drawBuilding(c: Ctx, type: BuildingType, p: PlayerId, x: number,
     c.beginPath(); c.moveTo(-46, -32); c.quadraticCurveTo(0, -78, 46, -32); c.closePath(); tex(c, t.main, 'tile');
     c.fillStyle = t.light; c.beginPath(); c.moveTo(-30, -36); c.quadraticCurveTo(-10, -58, 0, -60); c.quadraticCurveTo(-12, -48, -16, -36); c.closePath(); c.fill();
     c.strokeStyle = '#FFF8E7'; c.lineWidth = 4; c.lineCap = 'round'; c.beginPath(); c.moveTo(-24, -10); c.quadraticCurveTo(-34, 0, -28, 10); c.moveTo(24, -10); c.quadraticCurveTo(34, 0, 28, 10); c.stroke();
+  } else if (type === 'yantrashala') {
+    // Siege workshop: open timber shed with a half-built ballista and stacked bolts.
+    rr(c, -40, -8, 80, 22, 3); tex(c, '#B89A6A', 'plank');
+    for (const px of [-36, 32]) { c.beginPath(); c.rect(px, -44, 6, 40); tex(c, '#8A5A2B', 'plank', px, -44, 6, 40, 1.6); }
+    c.beginPath(); c.moveTo(-48, -40); c.lineTo(-30, -62); c.lineTo(30, -62); c.lineTo(48, -40); c.closePath(); tex(c, t.main, 'tile');
+    c.strokeStyle = INK; c.lineWidth = 5; c.beginPath(); c.arc(-4, -18, 18, -1.25, 1.25); c.stroke();
+    c.strokeStyle = '#C9A46A'; c.lineWidth = 3; c.beginPath(); c.arc(-4, -18, 18, -1.25, 1.25); c.stroke();
+    c.strokeStyle = INK; c.lineWidth = 6; c.beginPath(); c.moveTo(-20, -18); c.lineTo(20, -18); c.stroke();
+    c.strokeStyle = '#8A5A2B'; c.lineWidth = 3.5; c.beginPath(); c.moveTo(-20, -18); c.lineTo(20, -18); c.stroke();
+    circle(c, -8, 2, 8); fillStroke(c, '#6B4A2B', 2); c.fillStyle = INK; circle(c, -8, 2, 2); c.fill();
+    c.strokeStyle = '#E9E4D8'; c.lineWidth = 2; for (const o of [0, 4, 8]) { c.beginPath(); c.moveTo(18, 8 - o); c.lineTo(38, 8 - o); c.stroke(); }
+  } else if (type === 'garudshala') {
+    // Eyrie: a tall stone perch with a nest and a golden bird on top.
+    c.beginPath(); c.moveTo(-22, 14); c.lineTo(-16, -52); c.lineTo(16, -52); c.lineTo(22, 14); c.closePath(); tex(c, '#CFC6B4', 'brick');
+    c.fillStyle = INK; rr(c, -6, -8, 12, 22, 6); c.fill();
+    rr(c, -26, -60, 52, 10, 4); tex(c, '#8A5A2B', 'plank');
+    c.fillStyle = '#C9A46A'; ell(c, 0, -62, 20, 7); c.fill(); c.strokeStyle = INK; c.lineWidth = 1.6; c.stroke();
+    const flap = Math.sin(clock * 4 + x) * 5;
+    c.beginPath(); c.moveTo(0, -66); c.quadraticCurveTo(-14, -90 - flap, -30, -76 - flap); c.quadraticCurveTo(-16, -74, -6, -64); c.closePath(); fillStroke(c, '#F2C230', 1.5);
+    c.beginPath(); c.moveTo(0, -66); c.quadraticCurveTo(14, -90 - flap, 30, -76 - flap); c.quadraticCurveTo(16, -74, 6, -64); c.closePath(); fillStroke(c, '#F2C230', 1.5);
+    circle(c, 0, -74, 6); fillStroke(c, '#FFFFFF', 1.5); c.fillStyle = '#E5533C'; c.beginPath(); c.moveTo(4, -75); c.lineTo(11, -72); c.lineTo(4, -70); c.closePath(); c.fill();
+    rr(c, -8, -44, 16, 10, 2); fillStroke(c, t.main, 1.6);
   } else if (type === 'lohar') {
     // Blacksmith: stone forge, tiled roof, glowing hearth, chimney, anvil outside.
     rr(c, -36, -28, 60, 42, 4); tex(c, '#CDBE9F', 'brick');
@@ -746,6 +778,44 @@ export function drawSoldier(c: Ctx, type: UnitType, p: PlayerId, walk: number, i
     c.restore();
     c.restore();
     c.restore();
+  } else if (type === 'yantra') {
+    // Ballista on a cart, one crewman behind. The arms bend on the wind-up and snap on release.
+    const roll = walk ? walk * 6 + id : 0;
+    legs(-17, -12, -12);
+    body(t.main, -21, -30, 13, 19, 5); head(-14, -35, 6, t.dark);
+    c.strokeStyle = INK; c.lineWidth = 6.5; c.beginPath(); c.moveTo(-10, -14); c.lineTo(20, -22); c.stroke();
+    c.strokeStyle = '#8A5A2B'; c.lineWidth = 4; c.beginPath(); c.moveTo(-10, -14); c.lineTo(20, -22); c.stroke();
+    const bend = wind * 5 - hit * 2;
+    c.strokeStyle = INK; c.lineWidth = 5; c.beginPath(); c.moveTo(14 - bend, -40); c.quadraticCurveTo(24, -22, 10 - bend, -4); c.stroke();
+    c.strokeStyle = t.light; c.lineWidth = 3; c.beginPath(); c.moveTo(14 - bend, -40); c.quadraticCurveTo(24, -22, 10 - bend, -4); c.stroke();
+    c.strokeStyle = '#F5EFE0'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(14 - bend, -40); c.lineTo(6 - wind * 12, -19); c.lineTo(10 - bend, -4); c.stroke();
+    if (wind > 0 || atk < 0) { stick(6 - wind * 12, -19, 30 - wind * 12, -25, '#6B4A2B', 1.8); }
+    for (const wx of [-4, 12]) {
+      circle(c, wx, -6, 6.5); fillStroke(c, '#6B4A2B', 1.8);
+      c.strokeStyle = INK; c.lineWidth = 1.2; c.beginPath(); c.moveTo(wx + Math.cos(roll) * 6, -6 + Math.sin(roll) * 6); c.lineTo(wx - Math.cos(roll) * 6, -6 - Math.sin(roll) * 6); c.moveTo(wx - Math.sin(roll) * 6, -6 + Math.cos(roll) * 6); c.lineTo(wx + Math.sin(roll) * 6, -6 - Math.cos(roll) * 6); c.stroke();
+    }
+  } else if (type === 'garuda') {
+    // A rider on a great golden bird, well off the ground. Wings beat all the time; it dives on the strike.
+    const beat = Math.sin((walk || 0) * 14 + id + atk * 0) ;
+    const flap = Math.sin(performance.now() / 90 + id) * 0.9;
+    c.save(); c.translate(hit * 8, -40 + Math.sin(performance.now() / 300 + id) * 3 + hit * 14 - wind * 5 + beat * 0); c.rotate(hit * 0.35 - wind * 0.2);
+    // far wing
+    c.beginPath(); c.moveTo(-2, -4); c.quadraticCurveTo(-10, -18 - flap * 14, -26, -10 - flap * 18); c.quadraticCurveTo(-12, -4, -8, 2); c.closePath(); fillStroke(c, '#C99A1E', 1.5);
+    // body, tail, head
+    c.beginPath(); c.moveTo(-22, 2); c.lineTo(-10, -3); c.lineTo(-10, 5); c.closePath(); fillStroke(c, '#E5533C', 1.4);
+    ell(c, 0, 0, 13, 7); fillStroke(c, '#F2C230', 1.6);
+    circle(c, 13, -5, 5.5); fillStroke(c, '#FFFFFF', 1.5);
+    c.beginPath(); c.moveTo(17, -6); c.lineTo(25, -3); c.lineTo(17, -1); c.closePath(); fillStroke(c, '#E5533C', 1.2);
+    c.fillStyle = INK; circle(c, 14.5, -6, 1); c.fill();
+    // rider
+    body(t.main, -6, -18, 11, 14, 4); head(0, -22, 5.5, t.dark);
+    stick(3, -12, 16 + hit * 6, -20 + hit * 10, '#8A5A2B', 2);
+    c.beginPath(); c.moveTo(19 + hit * 6, -23 + hit * 10); c.lineTo(14 + hit * 6, -17 + hit * 10); c.lineTo(20 + hit * 6, -16 + hit * 10); c.closePath(); fillStroke(c, '#E9E4D8', 1.2);
+    // near wing
+    c.beginPath(); c.moveTo(2, -2); c.quadraticCurveTo(-4, -16 - flap * 16, -22, -6 - flap * 22); c.quadraticCurveTo(-8, 0, -4, 5); c.closePath(); fillStroke(c, t.light, 1.5);
+    // talons
+    c.strokeStyle = INK; c.lineWidth = 1.6; c.beginPath(); c.moveTo(-2, 6); c.lineTo(-3, 11); c.moveTo(4, 6); c.lineTo(5, 11); c.stroke();
+    c.restore();
   } else if (type === 'tapasvi') {
     const cast = wind + hit;
     c.fillStyle = `rgba(255,226,122,${0.35 + cast * 0.4})`; circle(c, 0, -46, 14 + cast * 5); c.fill();
@@ -790,5 +860,5 @@ export function drawSoldier(c: Ctx, type: UnitType, p: PlayerId, walk: number, i
   }
 }
 
-export const SOLDIER_H: Record<UnitType, number> = { sainik: 52, dhanvi: 50, ashva: 78, tapasvi: 62, gaja: 92 };
-export const SOLDIER_W: Record<UnitType, number> = { sainik: 22, dhanvi: 22, ashva: 36, tapasvi: 22, gaja: 46 };
+export const SOLDIER_H: Record<UnitType, number> = { sainik: 52, dhanvi: 50, ashva: 78, tapasvi: 62, gaja: 92, yantra: 56, garuda: 96 };
+export const SOLDIER_W: Record<UnitType, number> = { sainik: 22, dhanvi: 22, ashva: 36, tapasvi: 22, gaja: 46, yantra: 44, garuda: 40 };

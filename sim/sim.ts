@@ -391,6 +391,7 @@ function damageUnit(s: GameState, target: Unit, raw: number, attacker: PlayerId,
  * The enemy this soldier attacks now, or null if it should keep walking.
  * Ranged: the nearest enemy inside its radius, on any road or level.
  * Melee: the nearest enemy within reach on its own level (it cannot hit up or down a bridge).
+ * Flyers: hit anything within reach on either level; only ranged troops and other flyers can hit them back.
  * Cavalry: rides past foot troops while an enemy archer or sage is on its road ahead.
  */
 function pickTarget(s: GameState, u: Unit): Unit | null {
@@ -399,6 +400,8 @@ function pickTarget(s: GameState, u: Unit): Unit | null {
   let prey = false;
   for (const e of s.units) {
     if (e.owner === u.owner || e.hp <= 0) continue;
+    // Soldiers on the ground with no bow cannot reach a flyer.
+    if (UNITS[e.type].flying && !def.ranged && !def.flying) continue;
     const d = dist(u, e);
     if (def.diver && UNITS[e.type].ranged && d < 260 && e.up === u.up) {
       if (d <= def.range + EPS) return e;
@@ -406,7 +409,7 @@ function pickTarget(s: GameState, u: Unit): Unit | null {
       const ahead = posOf(mapOf(s), u.owner, u.route, u.s + d);
       if (dist(ahead, e) < 46) prey = true;
     }
-    if (d > def.range + EPS || (!def.ranged && e.up !== u.up)) continue;
+    if (d > def.range + EPS || (!def.ranged && !def.flying && e.up !== u.up)) continue;
     if (d < nearestD - EPS) { nearestD = d; nearest = e; }
   }
   if (def.diver && prey && nearest && !UNITS[nearest.type].ranged) return null;

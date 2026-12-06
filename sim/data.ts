@@ -1,7 +1,7 @@
 // All balance numbers live here. Tuning the game should never need a change anywhere else.
 
-export type UnitType = 'sainik' | 'dhanvi' | 'ashva' | 'tapasvi' | 'gaja';
-export type BuildingType = 'barracks' | 'archery' | 'stable' | 'ashram' | 'gajshala' | 'mine' | 'lohar' | 'yagya' | 'sabha';
+export type UnitType = 'sainik' | 'dhanvi' | 'ashva' | 'tapasvi' | 'gaja' | 'yantra' | 'garuda';
+export type BuildingType = 'barracks' | 'archery' | 'stable' | 'ashram' | 'gajshala' | 'yantrashala' | 'garudshala' | 'mine' | 'lohar' | 'yagya' | 'sabha';
 export type ResearchId = 'blade' | 'arrow' | 'armour' | 'health' | 'spellPower' | 'spellHaste' | 'sagePower' | 'turrets' | 'tax' | 'muster';
 export type TowerType = 'watch' | 'agni';
 export type SpellType = 'ulka' | 'amrit' | 'hima' | 'vega';
@@ -21,14 +21,19 @@ export interface UnitDef {
   gateMult: number;    // damage multiplier against the fort gate
   ranged: boolean;
   diver: boolean;      // true = runs past blockers to reach ranged units
+  flying: boolean;     // true = in the air: ground melee cannot reach it; archers, sages, towers and spells can
 }
 
 export const UNITS: Record<UnitType, UnitDef> = {
-  sainik:  { name: 'Sainik',  tiers: ['Sainik', 'Yoddha', 'Maharathi'], role: 'Foot soldier',  value: 20, hp: 90,  armour: 0, damage: 12, interval: 1.0, range: 26,  speed: 34, splash: 0,  gateMult: 1,   ranged: false, diver: false },
-  dhanvi:  { name: 'Dhanvi',  tiers: ['Dhanvi', 'Dhanurdhar', 'Divyastri'], role: 'Archer',        value: 28, hp: 55,  armour: 0, damage: 9,  interval: 1.0, range: 150, speed: 32, splash: 0,  gateMult: 0.6, ranged: true,  diver: false },
-  ashva:   { name: 'Ashva',   tiers: ['Ashva', 'Ashvarohi', 'Ashvapati'], role: 'Cavalry',       value: 45, hp: 175, armour: 2, damage: 24, interval: 0.9, range: 28,  speed: 62, splash: 0,  gateMult: 1,   ranged: false, diver: true  },
-  tapasvi: { name: 'Tapasvi', tiers: ['Tapasvi', 'Rishi', 'Maharishi'], role: 'Sage',          value: 60, hp: 60,  armour: 0, damage: 36, interval: 2.0, range: 130, speed: 28, splash: 40, gateMult: 0.6, ranged: true,  diver: false },
-  gaja:    { name: 'Gaja',    tiers: ['Gaja', 'Gajendra', 'Airavat'], role: 'War elephant',  value: 80, hp: 320, armour: 5, damage: 24, interval: 1.2, range: 30,  speed: 24, splash: 0,  gateMult: 2,   ranged: false, diver: false },
+  sainik:  { name: 'Sainik',  tiers: ['Sainik', 'Yoddha', 'Maharathi'], role: 'Foot soldier',  value: 20, hp: 90,  armour: 0, damage: 12, interval: 1.0, range: 26,  speed: 34, splash: 0,  gateMult: 1,   ranged: false, diver: false, flying: false },
+  dhanvi:  { name: 'Dhanvi',  tiers: ['Dhanvi', 'Dhanurdhar', 'Divyastri'], role: 'Archer',        value: 28, hp: 55,  armour: 0, damage: 9,  interval: 1.0, range: 150, speed: 32, splash: 0,  gateMult: 0.6, ranged: true,  diver: false, flying: false },
+  ashva:   { name: 'Ashva',   tiers: ['Ashva', 'Ashvarohi', 'Ashvapati'], role: 'Cavalry',       value: 45, hp: 175, armour: 2, damage: 24, interval: 0.9, range: 28,  speed: 62, splash: 0,  gateMult: 1,   ranged: false, diver: true,  flying: false },
+  tapasvi: { name: 'Tapasvi', tiers: ['Tapasvi', 'Rishi', 'Maharishi'], role: 'Sage',          value: 60, hp: 60,  armour: 0, damage: 36, interval: 2.0, range: 130, speed: 28, splash: 40, gateMult: 0.6, ranged: true,  diver: false, flying: false },
+  gaja:    { name: 'Gaja',    tiers: ['Gaja', 'Gajendra', 'Airavat'], role: 'War elephant',  value: 80, hp: 320, armour: 5, damage: 24, interval: 1.2, range: 30,  speed: 24, splash: 0,  gateMult: 2,   ranged: false, diver: false, flying: false },
+  // Siege engine: outranges the gate archers and wall towers, slow and fragile. Kill it with troops.
+  yantra:  { name: 'Yantra',  tiers: ['Yantra', 'Shataghni', 'Mahayantra'], role: 'Siege engine', value: 70, hp: 85,  armour: 0, damage: 40, interval: 3.2, range: 215, speed: 20, splash: 0,  gateMult: 2,   ranged: true,  diver: false, flying: false },
+  // Flyer: swoops over the front line. Only ranged troops, towers, spells and other flyers can hit it.
+  garuda:  { name: 'Garuda',  tiers: ['Garuda', 'Garudarohi', 'Vainateya'], role: 'Flying rider', value: 55, hp: 105, armour: 0, damage: 15, interval: 1.0, range: 30,  speed: 46, splash: 0,  gateMult: 0.7, ranged: false, diver: false, flying: true  },
 };
 
 export interface BuildingDef {
@@ -50,6 +55,8 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   stable:   { name: 'Ashva Shala',   role: 'Trains cavalry',        cost: 170, buildTime: 4, unit: 'ashva',   spawnEvery: 11, income: 0, upgradeCosts: [140, 220], support: false, researches: [] },
   ashram:   { name: 'Ashram',        role: 'Trains sages (splash)', cost: 200, buildTime: 4, unit: 'tapasvi', spawnEvery: 15, income: 0, upgradeCosts: [160, 250], support: false, researches: [] },
   gajshala: { name: 'Gaj Shala',     role: 'Trains war elephants',  cost: 240, buildTime: 5, unit: 'gaja',    spawnEvery: 12, income: 0, upgradeCosts: [190, 300], support: false, researches: [] },
+  yantrashala: { name: 'Yantra Shala', role: 'Builds siege engines', cost: 230, buildTime: 5, unit: 'yantra', spawnEvery: 16, income: 0, upgradeCosts: [180, 280], support: false, researches: [] },
+  garudshala:  { name: 'Garud Nid',    role: 'Trains flying riders', cost: 220, buildTime: 5, unit: 'garuda', spawnEvery: 13, income: 0, upgradeCosts: [170, 270], support: false, researches: [] },
   mine:     { name: 'Khadan',        role: 'Gold mine: more income', cost: 150, buildTime: 4, unit: null,     spawnEvery: 0,  income: 3.5, upgradeCosts: [130, 210], support: true, researches: [] },
   // Research buildings train nothing. Each sells permanent improvements for the rest of the match.
   lohar: { name: 'Lohar Shala', role: 'Blacksmith: weapons and armour', cost: 160, buildTime: 4, unit: null, spawnEvery: 0, income: 0, upgradeCosts: [], support: true, researches: ['blade', 'arrow', 'armour', 'health'] },
@@ -67,7 +74,7 @@ export const TOWERS: Record<TowerType, TowerDef> = {
 };
 export const TOWER_ORDER: TowerType[] = ['watch', 'agni'];
 
-export const BUILDING_ORDER: BuildingType[] = ['barracks', 'archery', 'stable', 'ashram', 'gajshala', 'mine', 'lohar', 'yagya', 'sabha'];
+export const BUILDING_ORDER: BuildingType[] = ['barracks', 'archery', 'stable', 'ashram', 'gajshala', 'yantrashala', 'garudshala', 'mine', 'lohar', 'yagya', 'sabha'];
 
 export interface ResearchDef { name: string; role: string; steps: [string, string, string]; costs: [number, number, number]; time: number; bonus: [number, number, number] }
 

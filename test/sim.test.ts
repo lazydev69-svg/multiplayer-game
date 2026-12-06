@@ -145,6 +145,26 @@ describe('fighting in map space', () => {
     for (let i = 0; i < 50; i++) step(s, [[], []]);
     expect(a.s).toBeGreaterThan(post.s);
   });
+  it('flyers are out of reach of ground melee but not of archers', () => {
+    const s = createGame();
+    const bird = place(s, 0, 'garuda', 0, 400), foot = place(s, 1, 'sainik', 0, mapOf(s).routes[0].total - 420);
+    expect(Math.hypot(bird.x - foot.x, bird.y - foot.y)).toBeLessThan(UNITS.sainik.range);
+    for (let i = 0; i < 30; i++) step(s, [[], []]);
+    expect(bird.hp).toBe(bird.maxHp);
+    expect(foot.hp).toBeLessThan(foot.maxHp);
+    const g = createGame();
+    const b2 = place(g, 0, 'garuda', 0, 400);
+    place(g, 1, 'dhanvi', 0, mapOf(g).routes[0].total - 500);
+    for (let i = 0; i < 30; i++) step(g, [[], []]);
+    expect(b2.hp).toBeLessThan(b2.maxHp);
+  });
+  it('a siege engine batters the gate from outside the gate archers reach', () => {
+    const s = createGame();
+    const y = place(s, 0, 'yantra', 0, mapOf(s).routes[0].total - 400, 85);
+    for (let i = 0; i < 400; i++) step(s, [[], []]);
+    expect(s.players[1].gateHp).toBeLessThan(RULES.gateHp);
+    expect(y.hp).toBe(85);
+  });
   it('hold keeps soldiers at the rally point; haste covers more ground', () => {
     const s = createGame();
     step(s, [[{ type: 'build', plot: 0, building: 'barracks' }, { type: 'hold', on: true }], []]);
