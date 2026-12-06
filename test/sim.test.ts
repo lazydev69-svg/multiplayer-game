@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { BUILDINGS, RULES } from '../sim/data';
+import { BUILDINGS, RULES, UNITS } from '../sim/data';
 import { MAPS, MAP_ORDER, mirror, onBridge, posOf } from '../sim/maps';
 import { createBot } from '../sim/bot';
-import { createGame, incomeOf, rushCost, step, whyNot, GameState, Input, Unit } from '../sim/sim';
+import { createGame, holdPoints, incomeOf, mapOf, rushCost, step, whyNot, GameState, Input, Unit } from '../sim/sim';
 
 function run(s: GameState, seconds: number, inputs: [Input[], Input[]] = [[], []]) {
   step(s, inputs);
@@ -118,6 +118,32 @@ describe('fighting in map space', () => {
     run(s, 3);
     expect(close.hp).toBeLessThan(close.maxHp);
     expect(away.hp).toBe(away.maxHp);
+  });
+  it('a forward hold stops one road only, and on a bridge the army waits above the other road', () => {
+    const s = createGame('setu');
+    const m = mapOf(s);
+    const post = holdPoints(m, 0)[1];
+    expect(post.kind).toBe('bridge');
+    step(s, [[{ type: 'hold', on: true, route: 0, point: 1 }], []]);
+    const a = place(s, 0, 'dhanvi', 0, 100), b = place(s, 0, 'sainik', 1, 100);
+    for (let i = 0; i < 900; i++) step(s, [[], []]);
+    expect(a.s).toBeCloseTo(post.s, 3);
+    expect(a.up).toBe(true);
+    expect(b.s).toBeGreaterThan(post.s + 50);   // the other road marches on
+    // An archer held on the bridge shoots an enemy passing underneath.
+    const g = createGame('setu');
+    step(g, [[{ type: 'hold', on: true, route: 0, point: 1 }], []]);
+    const archer = place(g, 0, 'dhanvi', 0, post.s);
+    step(g, [[], []]);
+    const under = place(g, 1, 'gaja', 1, mapOf(g).routes[1].total / 2 - 20, 2000);
+    expect(under.up).toBe(false);
+    expect(Math.hypot(under.x - archer.x, under.y - archer.y)).toBeLessThan(UNITS.dhanvi.range);
+    for (let i = 0; i < 30; i++) step(g, [[], []]);
+    expect(under.hp).toBeLessThan(2000);
+    // Releasing lets them go.
+    step(s, [[{ type: 'hold', on: false }], []]);
+    for (let i = 0; i < 50; i++) step(s, [[], []]);
+    expect(a.s).toBeGreaterThan(post.s);
   });
   it('hold keeps soldiers at the rally point; haste covers more ground', () => {
     const s = createGame();

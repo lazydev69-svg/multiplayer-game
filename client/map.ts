@@ -1,8 +1,8 @@
 // Screen-side view of the map being played. The roads themselves live in sim/maps.ts (the rules
 // need them); this file adds what only drawing and input care about.
 
-import { MAPS, MapDef, MapId, Pt, Route, WORLD_H, WORLD_W, gatePos, routePoint, slotPos } from '../sim/maps';
-import { PlayerId } from '../sim/sim';
+import { MAPS, MapDef, MapId, Pt, Route, WORLD_H, WORLD_W, gatePos, posOf, routePoint, slotPos } from '../sim/maps';
+import { HoldPoint, PlayerId, holdPoints } from '../sim/sim';
 
 export { WORLD_W, WORLD_H };
 export type { Pt, Route };
@@ -57,3 +57,15 @@ export function plotPos(p: PlayerId, plot: number): Pt {
 }
 export const PLOT_R = 38;
 export const LANE_COLORS = ['#F2C230', '#E66FA8'];
+
+/** A hold post on screen: roads whose posts land on the same spot share one flag. */
+export interface HoldPost { x: number; y: number; point: number; kind: HoldPoint['kind']; routes: number[] }
+export function holdPosts(p: PlayerId): HoldPost[] {
+  const out: HoldPost[] = [];
+  MAP.routes.forEach((_, r) => holdPoints(MAP, r).forEach((hp, point) => {
+    const at = posOf(MAP, p, r, hp.s);
+    const same = out.find(o => o.point === point && Math.hypot(o.x - at.x, o.y - at.y) < 40);
+    if (same) same.routes.push(r); else out.push({ x: at.x, y: at.y, point, kind: hp.kind, routes: [r] });
+  }));
+  return out;
+}

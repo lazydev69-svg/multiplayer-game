@@ -5,7 +5,7 @@ import { BUILDINGS, BUILDING_ORDER, RESEARCH, RULES, SPELLS, TOWERS, TOWER_ORDER
 import { posOf } from '../sim/maps';
 import { Building, GameEvent, GameState, PlayerId, Unit, researchCost, rushCost, sellValue, spawnInterval, suddenDeath, towerReach, towerUpgradeCost, upgradeCost, whyNot } from '../sim/sim';
 import { INK, SOLDIER_H, SOLDIER_W, TEAM, drawBridge, drawBuilding, drawGate, drawIcon, drawSoldier, drawTower, paintBackground, rr } from './art';
-import { BRIDGES, LANE_COLORS, MAP, PLOT_R, POND, ROADS, WALL_Y, WORLD_H, WORLD_W, gatesOf, plotPos, towerPos } from './map';
+import { BRIDGES, LANE_COLORS, MAP, PLOT_R, POND, ROADS, WALL_Y, WORLD_H, WORLD_W, gatesOf, holdPosts, plotPos, towerPos } from './map';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -438,7 +438,6 @@ export class Renderer {
       c.beginPath(); c.arc(aim.x, aim.y, r * pulse, 0, Math.PI * 2); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
     }
 
-    for (const p of [0, 1] as PlayerId[]) if (s.players[p].hold && p === me) this.drawRally(c, me);
 
     // Fallen soldiers, then the living, furthest from the camera first.
     this.drawCorpses(c, dt);
@@ -456,7 +455,7 @@ export class Renderer {
         if (e.q.y < viewTop - 80 || e.q.y > viewTop + this.viewH + 110) continue;
         this.drawUnit(c, e.u, e.q.x, e.q.y, e.q.flip, e.moving);
       }
-      if (pass === 0) for (const b of BRIDGES) drawBridge(c, b);
+      if (pass === 0) { for (const b of BRIDGES) drawBridge(c, b); this.drawRally(c, s, me); }
     }
 
     // Defence towers stand on the wall, in front of anything on the road behind them.
@@ -491,23 +490,31 @@ export class Renderer {
     if (this.flash > 0) { c.fillStyle = `rgba(255,245,220,${Math.min(0.6, this.flash * 1.6)})`; c.fillRect(0, 0, this.canvas.width, this.canvas.height); }
   }
 
-  /** While holding, a banner marks where the army gathers. */
-  private drawRally(c: Ctx, me: PlayerId): void {
-    const seen = new Set<number>();
-    for (const route of MAP.routes) {
-    if (seen.has(route.gate)) continue;
-    seen.add(route.gate);
-    const p = posOf(MAP, me, MAP.routes.indexOf(route), RULES.rallyX);
-    const k = 0.5 + 0.5 * Math.sin(this.clock * 5);
-    c.save(); c.translate(p.x + 34, p.y);
-    c.strokeStyle = `rgba(255,201,60,${0.5 + k * 0.4})`; c.lineWidth = 3; c.setLineDash([8, 6]); c.lineDashOffset = -this.clock * 30;
-    c.beginPath(); c.ellipse(-34, 0, 46 + k * 3, 26 + k * 2, 0, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
-    c.strokeStyle = INK; c.lineWidth = 4; c.beginPath(); c.moveTo(0, 4); c.lineTo(0, -46); c.stroke();
-    c.strokeStyle = '#8A5A2B'; c.lineWidth = 2; c.beginPath(); c.moveTo(0, 4); c.lineTo(0, -46); c.stroke();
-    const w = Math.sin(this.clock * 6) * 3;
-    c.beginPath(); c.moveTo(0, -46); c.quadraticCurveTo(14, -48 + w, 26, -42 + w); c.lineTo(18, -36 + w * 0.5); c.lineTo(26, -30 - w * 0.3); c.quadraticCurveTo(12, -30, 0, -28); c.closePath();
-    c.fillStyle = TEAM[me].main; c.fill(); c.lineWidth = 2; c.strokeStyle = INK; c.stroke();
-    c.restore();
+  /**
+   * Hold posts. The forward post on each road is always shown as a small flag you can tap;
+   * a post in use (and the gate rally while holding) gets a raised banner and a pulsing ring.
+   */
+  private drawRally(c: Ctx, s: GameState, me: PlayerId): void {
+    for (const post of holdPosts(me)) {
+      const active = post.routes.some(r => s.players[me].hold[r] === post.point);
+      if (post.point === 0 && !active) continue;
+      const k = 0.5 + 0.5 * Math.sin(this.clock * 5);
+      c.save(); c.translate(post.x + 34, post.y);
+      if (active) {
+        c.strokeStyle = `rgba(255,201,60,${0.5 + k * 0.4})`; c.lineWidth = 3; c.setLineDash([8, 6]); c.lineDashOffset = -this.clock * 30;
+        c.beginPath(); c.ellipse(-34, 0, 46 + k * 3, 26 + k * 2, 0, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
+      } else {
+        c.strokeStyle = 'rgba(255,255,255,0.55)'; c.lineWidth = 2; c.setLineDash([5, 6]);
+        c.beginPath(); c.ellipse(-34, 0, 40, 22, 0, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
+        c.globalAlpha = 0.85;
+      }
+      const h = active ? 46 : 34;
+      c.strokeStyle = INK; c.lineWidth = 4; c.beginPath(); c.moveTo(0, 4); c.lineTo(0, -h); c.stroke();
+      c.strokeStyle = '#8A5A2B'; c.lineWidth = 2; c.beginPath(); c.moveTo(0, 4); c.lineTo(0, -h); c.stroke();
+      const w = active ? Math.sin(this.clock * 6) * 3 : 0;
+      c.beginPath(); c.moveTo(0, -h); c.quadraticCurveTo(14, -h - 2 + w, 26, -h + 4 + w); c.lineTo(18, -h + 10 + w * 0.5); c.lineTo(26, -h + 16 - w * 0.3); c.quadraticCurveTo(12, -h + 16, 0, -h + 18); c.closePath();
+      c.fillStyle = active ? TEAM[me].main : '#E9E2D0'; c.fill(); c.lineWidth = 2; c.strokeStyle = INK; c.stroke();
+      c.restore();
     }
   }
 

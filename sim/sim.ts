@@ -22,7 +22,8 @@ export type Input =
   | { type: 'towerSell'; slot: number }
   | { type: 'spell'; spell: SpellType; x: number; y: number }
   | { type: 'spellUp'; spell: SpellType }
-  | { type: 'hold'; on: boolean };
+  // Hold: soldiers stop at a hold point instead of marching on. No route = every road, at the gate.
+  | { type: 'hold'; on: boolean; route?: number; point?: number };
 
 export interface Building {
   type: BuildingType;
@@ -62,7 +63,7 @@ export interface Player {
   spellCd: Record<SpellType, number>;
   spellLevel: Record<SpellType, number>;   // 1..3
   gateCd: number;
-  hold: boolean;        // true = soldiers gather outside the gate instead of marching
+  hold: number[];       // per road: which hold point soldiers stop at (see holdPoints), or -1 to march
   research: Record<ResearchId, number>;    // finished level of each research, 0..3
 }
 
@@ -113,7 +114,7 @@ function newPlayer(map: MapDef): Player {
     spellCd: { ulka: r, amrit: r, hima: r, vega: r },
     spellLevel: { ulka: 1, amrit: 1, hima: 1, vega: 1 },
     gateCd: 0,
-    hold: false,
+    hold: map.routes.map(() => -1),
     research: { blade: 0, arrow: 0, armour: 0, health: 0, spellPower: 0, spellHaste: 0, sagePower: 0, turrets: 0, tax: 0, muster: 0 },
   };
 }
@@ -193,11 +194,36 @@ export function threatTo(s: GameState, p: PlayerId): number {
 
 const routeOk = (s: GameState, r: unknown): r is number => Number.isInteger(r) && (r as number) >= 0 && (r as number) < mapOf(s).routes.length;
 
+export interface HoldPoint { s: number; kind: 'gate' | 'bridge' | 'field' }
+const holdCache = new Map<string, HoldPoint[]>();
+/**
+ * Places on a road where an army can be told to wait: just outside the gate, and one forward post.
+ * The forward post is the near end of the bridge when the road has one (soldiers there stand above
+ * the other road, so archers and sages can shoot down at it), otherwise a spot short of the middle.
+ */
+export function holdPoints(map: MapDef, r: number): HoldPoint[] {
+  const key = map.name + ':' + r;
+  let pts = holdCache.get(key);
+  if (!pts) {
+    const route = map.routes[r];
+    const br = route.bridges[0];
+    pts = [{ s: RULES.rallyX, kind: 'gate' }, br ? { s: Math.round(br[0] + (br[1] - br[0]) * 0.3), kind: 'bridge' } : { s: Math.round(route.total * 0.36), kind: 'field' }];
+    holdCache.set(key, pts);
+  }
+  return pts;
+}
+
 /** Why an input would be refused right now, or null if it is allowed. */
 export function whyNot(s: GameState, p: PlayerId, input: Input): string | null {
   const pl = s.players[p];
   if (s.winner !== null) return 'match over';
-  if (input.type === 'hold') return null;
+  if (input.type === 'hold') {
+    if (input.route === undefined) return null;
+    const m = MAPS[s.map];
+    if (!m.routes[input.route]) return 'no such road';
+    if (input.on && !holdPoints(m, input.route)[input.point ?? 0]) return 'no such hold point';
+    return null;
+  }
   if (input.type === 'spell') {
     if (!SPELLS[input.spell]) return 'unknown spell';
     if (pl.spellCd[input.spell] > 0) return 'on cooldown';
@@ -279,7 +305,12 @@ function applyInput(s: GameState, p: PlayerId, input: Input, events: GameEvent[]
   if (reason) { events.push({ type: 'rejected', owner: p, reason }); return; }
   const pl = s.players[p];
   switch (input.type) {
-    case 'hold': pl.hold = !!input.on; return;
+    case 'hold': {
+      const point = input.on ? input.point ?? 0 : -1;
+      if (input.route === undefined) pl.hold = pl.hold.map(() => point);
+      else pl.hold[input.route] = point;
+      return;
+    }
     case 'build': {
       const def = BUILDINGS[input.building];
       pl.gold -= def.cost;
@@ -479,8 +510,9 @@ export function step(s: GameState, inputs: [Input[], Input[]]): GameEvent[] {
       }
     } else {
       let ds = Math.min(def.speed * pace * DT, Math.max(0, gateD - def.range));
-      // Holding: soldiers still inside the rally point wait there instead of marching on.
-      if (s.players[u.owner].hold && u.s <= RULES.rallyX + EPS) ds = Math.min(ds, Math.max(0, RULES.rallyX - u.s));
+      // Holding: soldiers who have not yet passed the hold point wait there instead of marching on.
+      const hp = holdPoints(map, u.route)[s.players[u.owner].hold[u.route]];
+      if (hp && u.s <= hp.s + EPS) ds = Math.min(ds, Math.max(0, hp.s - u.s));
       moves.push({ u, ds });
     }
   }

@@ -9,7 +9,7 @@ import { BUILDINGS, BuildingType, RESEARCH, ResearchId, RULES, SPELLS, SPELL_ORD
 import { MAPS, MAP_ORDER, MapId } from '../sim/maps';
 import { Bot, Difficulty, createBot } from '../sim/bot';
 import { GameEvent, GameState, Input, PlayerId, createGame, incomeOf, spellCooldown, spellUpCost, step, suddenDeath } from '../sim/sim';
-import { MAP, PLOT_R, WALL_Y, WORLD_H, WORLD_W, plotPos, setMap, towerPos } from './map';
+import { holdPosts, MAP, PLOT_R, WALL_Y, WORLD_H, WORLD_W, plotPos, setMap, towerPos } from './map';
 import { Renderer, Ring } from './render';
 
 interface Driver {
@@ -165,6 +165,7 @@ function tap(p: { x: number; y: number }): void {
     }
     ring = null;
   }
+  if (tapPost(p)) return;
   for (let i = 0; i < s.players[me].towers.length; i++) {
     const q = towerPos(me, i);
     if (Math.abs(p.x - q.x) < 30 && p.y > q.y - 110 && p.y < q.y + 30) { ring = renderer.towerRingFor(s, me, i); return; }
@@ -218,11 +219,26 @@ function start(): void {
 }
 
 let holding = false;
+/** The big button: gather every road at the gate, or release every hold (forward posts too). */
 function toggleHold(): void {
   if (!driver || driver.state.winner !== null) return;
   holding = !holding;
   driver.send({ type: 'hold', on: holding });
   paintHold();
+}
+/** Tapping a forward flag on the map holds (or releases) just the roads that pass it. */
+function tapPost(p: { x: number; y: number }): boolean {
+  const s = driver!.state, me = driver!.me;
+  for (const post of holdPosts(me)) {
+    if (post.point === 0 || Math.hypot(p.x - post.x, p.y - (post.y - 12)) > 40) continue;
+    const on = !post.routes.some(r => s.players[me].hold[r] === post.point);
+    for (const r of post.routes) driver!.send({ type: 'hold', on, route: r, point: post.point });
+    const left = s.players[me].hold.some((h, r) => h >= 0 && !post.routes.includes(r));
+    holding = on || left; paintHold();
+    hint(on ? (post.kind === 'bridge' ? 'Holding the bridge. Archers here hit both roads' : 'Holding here. Tap the flag again to release') : 'Released');
+    return true;
+  }
+  return false;
 }
 function paintHold(): void {
   $('hold').classList.toggle('on', holding);
