@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILDINGS, RULES, UNITS } from '../sim/data';
+import { BUILDINGS, RULES, STARTER_KIT, UNITS, kitFor } from '../sim/data';
 import { MAPS, MAP_ORDER, mirror, onBridge, posOf } from '../sim/maps';
 import { createBot } from '../sim/bot';
 import { createGame, holdPoints, incomeOf, mapOf, outposts, rushCost, step, whyNot, GameState, Input, Unit } from '../sim/sim';
@@ -165,6 +165,25 @@ describe('fighting in map space', () => {
     mine.hp = 0;
     for (let i = 0; i < 5; i++) step(s, [[], []]);
     expect(s.posts[0]).toBe(foe.hp > 0 ? 1 : 0);
+  });
+  it('a kit limits what a player can build and cast, and the bot plays inside its kit', () => {
+    const s = createGame('rajpath', [STARTER_KIT, STARTER_KIT]);
+    expect(whyNot(s, 0, { type: 'build', plot: 0, building: 'stable' })).toBe('not unlocked');
+    expect(whyNot(s, 0, { type: 'build', plot: 0, building: 'barracks' })).toBeNull();
+    expect(whyNot(s, 0, { type: 'tower', slot: 0, tower: 'agni' })).toBe('not unlocked');
+    expect(whyNot(s, 0, { type: 'spell', spell: 'hima', x: 1, y: 1 })).toBe('not unlocked');
+    expect(kitFor(['stable', 'hima']).buildings).toContain('stable');
+    expect(kitFor(['stable', 'hima']).spells).toEqual(['ulka', 'hima']);
+    const bots = [createBot(0, 'hard', 3), createBot(1, 'hard', 4)];
+    const seen = new Set<string>();
+    while (s.winner === null && s.time < 900) {
+      const ins: [Input[], Input[]] = [bots[0].think(s), bots[1].think(s)];
+      step(s, ins);
+      for (const p of s.players) for (const b of p.plots) if (b) seen.add(b.type);
+    }
+    expect([...seen].every(b => STARTER_KIT.buildings.includes(b as never))).toBe(true);
+    expect(seen.size).toBeGreaterThan(1);
+    expect(s.winner).not.toBeNull();
   });
   it('flyers are out of reach of ground melee but not of archers', () => {
     const s = createGame();

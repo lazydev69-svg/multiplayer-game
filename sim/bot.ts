@@ -73,7 +73,16 @@ export function createBot(me: PlayerId, difficulty: Difficulty, seed = 1): Bot {
     return best;
   }
 
+  /** What to build next, limited to what this side has unlocked. */
   function chooseBuilding(s: GameState): BuildingType {
+    const kit = s.players[me].kit.buildings;
+    const pick = chooseAny(s);
+    if (kit.includes(pick)) return pick;
+    const troops = kit.filter(b => BUILDINGS[b].unit);
+    return troops[Math.floor(rng() * troops.length)] ?? 'barracks';
+  }
+
+  function chooseAny(s: GameState): BuildingType {
     const mine = countBuildings(s, me);
     const theirs = countBuildings(s, enemy);
     const foes = countUnits(s, enemy);
@@ -148,7 +157,7 @@ export function createBot(me: PlayerId, difficulty: Difficulty, seed = 1): Bot {
       const wantTowers = Math.min(cfg.towers, armyBuildings >= 5 ? 3 : armyBuildings >= 3 ? 2 : armyBuildings >= 2 ? 1 : 0) + (danger > 0.75 && cfg.towers > 0 ? 1 : 0);
       if (towerCount < Math.min(pl.towers.length, wantTowers)) {
         const slot = pl.towers.findIndex(t => !t);
-        const type = towerCount % 2 === 1 ? 'agni' : 'watch';
+        const type = towerCount % 2 === 1 && pl.kit.towers.includes('agni') ? 'agni' : 'watch';
         if (pl.gold >= TOWERS[type].cost) { out.push({ type: 'tower', slot, tower: type }); return out; }
         if (danger > 0.75) return out;   // under attack: save for the tower
       }

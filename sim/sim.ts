@@ -5,7 +5,7 @@
 // what is in front of them on their own level, ranged troops and towers hit anything inside
 // their radius, including from a bridge onto the road below.
 
-import { BUILDINGS, RESEARCH, RULES, SPELLS, TOWERS, UNITS, BuildingType, ResearchId, SpellType, TowerType, UnitType } from './data';
+import { BUILDINGS, RESEARCH, RULES, SPELLS, TOWERS, UNITS, BuildingType, ResearchId, SpellType, TowerType, UnitType, FULL_KIT, Kit } from './data';
 import { MAPS, MapDef, MapId, Pt, gatePos, onBridge, posOf, slotPos } from './maps';
 
 export type PlayerId = 0 | 1;
@@ -65,6 +65,7 @@ export interface Player {
   gateCd: number;
   hold: number[];       // per road: which hold point soldiers stop at (see holdPoints), or -1 to march
   research: Record<ResearchId, number>;    // finished level of each research, 0..3
+  kit: Kit;             // what this player has unlocked and may use
 }
 
 // Things that happened this tick. The sim does not need them; the client uses them for effects.
@@ -106,7 +107,7 @@ const snap = (x: number) => Math.round(x * 1000) / 1000;
 const GATE_SLACK = 0.01;
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 
-function newPlayer(map: MapDef): Player {
+function newPlayer(map: MapDef, kit: Kit): Player {
   const r = RULES.spellFirstReady;
   return {
     gold: RULES.startGold,
@@ -117,13 +118,14 @@ function newPlayer(map: MapDef): Player {
     spellLevel: { ulka: 1, amrit: 1, hima: 1, vega: 1 },
     gateCd: 0,
     hold: map.routes.map(() => -1),
+    kit,
     research: { blade: 0, arrow: 0, armour: 0, health: 0, spellPower: 0, spellHaste: 0, sagePower: 0, turrets: 0, tax: 0, muster: 0 },
   };
 }
 
-export function createGame(map: MapId = 'rajpath'): GameState {
+export function createGame(map: MapId = 'rajpath', kits: [Kit, Kit] = [FULL_KIT, FULL_KIT]): GameState {
   const def = MAPS[map];
-  return { map, tick: 0, time: 0, players: [newPlayer(def), newPlayer(def)], units: [], posts: outposts(def).map(() => null), nextId: 1, winner: null };
+  return { map, tick: 0, time: 0, players: [newPlayer(def, kits[0]), newPlayer(def, kits[1])], units: [], posts: outposts(def).map(() => null), nextId: 1, winner: null };
 }
 
 export const mapOf = (s: GameState): MapDef => MAPS[s.map];
@@ -259,11 +261,13 @@ export function whyNot(s: GameState, p: PlayerId, input: Input): string | null {
   }
   if (input.type === 'spell') {
     if (!SPELLS[input.spell]) return 'unknown spell';
+    if (!pl.kit.spells.includes(input.spell)) return 'not unlocked';
     if (pl.spellCd[input.spell] > 0) return 'on cooldown';
     return Number.isFinite(input.x) && Number.isFinite(input.y) ? null : 'bad target';
   }
   if (input.type === 'spellUp') {
     if (!SPELLS[input.spell]) return 'unknown spell';
+    if (!pl.kit.spells.includes(input.spell)) return 'not unlocked';
     const cost = spellUpCost(s, p, input.spell);
     if (cost === null) return 'max level';
     return pl.gold < cost ? 'not enough gold' : null;
@@ -273,6 +277,7 @@ export function whyNot(s: GameState, p: PlayerId, input: Input): string | null {
     const t = pl.towers[input.slot];
     if (input.type === 'tower') {
       if (!TOWERS[input.tower]) return 'unknown tower';
+      if (!pl.kit.towers.includes(input.tower)) return 'not unlocked';
       if (t) return 'slot taken';
       return pl.gold < TOWERS[input.tower].cost ? 'not enough gold' : null;
     }
@@ -289,6 +294,7 @@ export function whyNot(s: GameState, p: PlayerId, input: Input): string | null {
     const def = BUILDINGS[input.building];
     if (!def) return 'unknown building';
     if (b) return 'plot taken';
+    if (!pl.kit.buildings.includes(input.building)) return 'not unlocked';
     if (def.support && mapOf(s).plots[input.plot].front) return 'front row is for troops';
     if (input.route !== undefined && !routeOk(s, input.route)) return 'bad route';
     return pl.gold < def.cost ? 'not enough gold' : null;

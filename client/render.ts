@@ -277,7 +277,7 @@ export class Renderer {
     const items: RingItem[] = [];
     if (!b) {
       // Front row: troop buildings only. Back row: those plus the mine and the research buildings.
-      const kinds = BUILDING_ORDER.filter(k => !MAP.plots[plot].front || !BUILDINGS[k].support);
+      const kinds = s.players[me].kit.buildings.filter(k => !MAP.plots[plot].front || !BUILDINGS[k].support);
       const wide = kinds.length > 9 ? 132 : kinds.length > 6 ? 108 : RING_R;
       const rad = wide * f;
       const c2 = wide > RING_R ? this.ringCentre(plotPos(me, plot), wide) : { cx, cy };
@@ -329,9 +329,10 @@ export class Renderer {
     const { cx, cy, f } = this.ringCentre({ x: q.x, y: q.y - 40 });
     const items: RingItem[] = [];
     if (!t) {
-      TOWER_ORDER.forEach((kind, i) => {
+      const kinds = TOWER_ORDER.filter(k => s.players[me].kit.towers.includes(k));
+      kinds.forEach((kind, i) => {
         const cost = TOWERS[kind].cost;
-        items.push({ kind, x: cx + (i ? 50 : -50) * f, y: cy - 52 * f, label: String(cost), sub: kind === 'watch' ? 'Archers' : 'Fire', enabled: gold >= cost });
+        items.push({ kind, x: cx + (kinds.length === 1 ? 0 : i ? 50 : -50) * f, y: cy - 52 * f, label: String(cost), sub: kind === 'watch' ? 'Archers' : 'Fire', enabled: gold >= cost });
       });
       return { target: 'tower', index: slot, x: cx, y: cy, items, title: 'Build a tower', range: TOWERS.watch.range, rangeAt: q };
     }

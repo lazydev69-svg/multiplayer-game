@@ -5,10 +5,12 @@
 // against the computer. Online play adds a second driver that sends commands to the server and
 // receives states, and nothing else in this file has to change.
 
-import { BUILDINGS, BuildingType, RESEARCH, ResearchId, RULES, SPELLS, SPELL_ORDER, SpellType } from '../sim/data';
+import { BUILDINGS, BuildingType, Kit, RESEARCH, ResearchId, REWARDS, RULES, TOWERS, TowerType, UNLOCKS, UnlockDef, SPELLS, SPELL_ORDER, SpellType } from '../sim/data';
 import { MAPS, MAP_ORDER, MapId } from '../sim/maps';
 import { Bot, Difficulty, createBot } from '../sim/bot';
 import { GameEvent, GameState, Input, PlayerId, createGame, incomeOf, spellCooldown, spellUpCost, step, suddenDeath } from '../sim/sim';
+import { buy, kit, mapOpen, owns, profile, resetProfile, settle } from './profile';
+import { drawIcon } from './art';
 import { holdPosts, MAP, PLOT_R, WALL_Y, WORLD_H, WORLD_W, plotPos, setMap, towerPos } from './map';
 import { Renderer, Ring } from './render';
 
@@ -26,7 +28,8 @@ class LocalDriver implements Driver {
   private pending: Input[] = [];
   private acc = 0;
   private bot: Bot;
-  constructor(difficulty: Difficulty, map: MapId) { this.state = createGame(map); this.bot = createBot(1, difficulty, (Date.now() % 100000) + 1); }
+  // The computer plays with the same kit as the player, so a new player is never out-teched.
+  constructor(difficulty: Difficulty, map: MapId, kit: Kit) { this.state = createGame(map, [kit, kit]); this.bot = createBot(1, difficulty, (Date.now() % 100000) + 1); }
   send(input: Input): void { this.pending.push(input); }
   advance(dt: number, onStep: (events: GameEvent[]) => void): number {
     const stepLen = 1 / RULES.tickRate;
@@ -97,7 +100,8 @@ SPELL_ORDER.forEach((sp, i) => {
 });
 
 function arm(sp: SpellType): void {
-  if (!driver || driver.state.players[driver.me].spellCd[sp] > 0) return;
+  const me = driver?.state.players[driver.me];
+  if (!me || !me.kit.spells.includes(sp) || me.spellCd[sp] > 0) return;
   armed = sp; ring = null;
   hint(`Tap the map to cast ${SPELLS[sp].name}`);
 }
@@ -198,14 +202,18 @@ window.addEventListener('keydown', e => {
 
 // ---------- screens
 
-function show(id: 'menu' | 'result' | null): void {
+function show(id: 'menu' | 'result' | 'shop' | null): void {
   $('menu').hidden = id !== 'menu';
   $('result').hidden = id !== 'result';
-  $('hud').hidden = id === 'menu';
+  $('shop').hidden = id !== 'shop';
+  $('hud').hidden = id === 'menu' || id === 'shop';
 }
 
 function start(): void {
-  driver = new LocalDriver(difficulty, mapChoice);
+  if (!mapOpen(mapChoice)) mapChoice = MAP_ORDER[0];
+  const myKit = kit();
+  driver = new LocalDriver(difficulty, mapChoice, myKit);
+  for (const [sp, b] of spellBtns) (b.el.parentElement as HTMLElement).hidden = !myKit.spells.includes(sp);
   setMap(mapChoice); renderer.repaint();
   roadChoice = [];
   renderer.reset(); resize();
@@ -252,17 +260,64 @@ function togglePause(): void {
   $('pause').textContent = paused ? '▶' : 'II';
 }
 
+const mapBtns = new Map<MapId, HTMLButtonElement>();
 MAP_ORDER.forEach(id => {
   const b = document.createElement('button');
-  b.className = 'pill map' + (id === mapChoice ? ' on' : '');
-  b.innerHTML = `${MAPS[id].name}<small>${MAPS[id].blurb}</small>`;
   b.addEventListener('click', () => {
     mapChoice = id;
-    document.querySelectorAll('.pill.map').forEach(o => o.classList.toggle('on', o === b));
+    paintMenu();
     // Show the chosen map behind the menu.
     setMap(id); renderer.repaint(); idle = createGame(id);
   });
+  mapBtns.set(id, b);
   $('maps').appendChild(b);
+});
+
+/** Menu state that depends on progress: coins, which maps are open, medals. */
+function paintMenu(): void {
+  $('coins').textContent = String(profile.coins);
+  const left = UNLOCKS.filter(u => !owns(u.id));
+  $('shop-open').textContent = left.some(u => u.cost <= profile.coins) ? 'Shop  •  new!' : 'Shop';
+  for (const [id, b] of mapBtns) {
+    const open = mapOpen(id), best = profile.best[id] ?? 0;
+    b.className = 'pill map' + (id === mapChoice ? ' on' : '');
+    b.disabled = !open;
+    b.innerHTML = `${MAPS[id].name}<small>${open ? MAPS[id].blurb : 'Win the map before to open'}</small><span class="medal">${open ? '★'.repeat(best) + '☆'.repeat(3 - best) : '🔒'}</span>`;
+  }
+}
+
+// ---------- shop
+
+let shopTab: UnlockDef['tab'] = 'units';
+const nameOf = (u: UnlockDef) => (u.kind === 'building' ? BUILDINGS[u.id as BuildingType] : u.kind === 'tower' ? TOWERS[u.id as TowerType] : SPELLS[u.id as SpellType]);
+function paintShop(): void {
+  $('shop-coins').textContent = String(profile.coins);
+  document.querySelectorAll<HTMLElement>('[data-tab]').forEach(t => t.classList.toggle('on', t.dataset.tab === shopTab));
+  const list = $('shop-list');
+  list.innerHTML = '';
+  for (const u of UNLOCKS.filter(o => o.tab === shopTab)) {
+    const def = nameOf(u), have = owns(u.id);
+    const item = document.createElement('div');
+    item.className = 'item' + (have ? ' have' : '');
+    const icon = u.kind === 'spell' ? `<span class="ic spell ${u.id}"><span class="glyph"></span></span>` : '<canvas class="ic" width="96" height="96"></canvas>';
+    item.innerHTML = `${icon}<div class="txt"><b>${def.name}</b><span>${def.role}</span></div><button class="buy"${have || profile.coins < u.cost ? ' disabled' : ''}>${have ? 'Owned' : `<i class="coin">●</i> ${u.cost}`}</button>`;
+    const cv = item.querySelector('canvas');
+    if (cv) {
+      const c = cv.getContext('2d')!;
+      c.fillStyle = '#5A5560'; c.beginPath(); c.arc(48, 48, 44, 0, Math.PI * 2); c.fill();
+      drawIcon(c, u.id as BuildingType | TowerType, 48, 48, 3);
+    }
+    (item.querySelector('.buy') as HTMLButtonElement).addEventListener('click', () => { if (buy(u.id)) { paintShop(); paintMenu(); } });
+    list.appendChild(item);
+  }
+}
+document.querySelectorAll<HTMLElement>('[data-tab]').forEach(t => t.addEventListener('click', () => { shopTab = t.dataset.tab as UnlockDef['tab']; paintShop(); }));
+$('shop-open').addEventListener('click', () => { paintShop(); show('shop'); });
+$('shop-close').addEventListener('click', () => { paintMenu(); show('menu'); });
+$('shop-reset').addEventListener('click', () => {
+  const b = $('shop-reset');
+  if (b.dataset.sure) { resetProfile(); delete b.dataset.sure; b.textContent = 'Reset progress'; paintShop(); paintMenu(); }
+  else { b.dataset.sure = '1'; b.textContent = 'Tap again to erase coins and unlocks'; }
 });
 
 document.querySelectorAll<HTMLButtonElement>('[data-diff]').forEach(b => {
@@ -273,9 +328,10 @@ document.querySelectorAll<HTMLButtonElement>('[data-diff]').forEach(b => {
 });
 $('play').addEventListener('click', start);
 $('rematch').addEventListener('click', start);
-$('tomenu').addEventListener('click', () => { driver = null; show('menu'); });
-$('nextmap').addEventListener('click', () => { mapChoice = MAP_ORDER[(MAP_ORDER.indexOf(mapChoice) + 1) % MAP_ORDER.length]; document.querySelectorAll('.pill.map').forEach((o, i) => o.classList.toggle('on', MAP_ORDER[i] === mapChoice)); start(); });
-$('quit').addEventListener('click', () => { driver = null; show('menu'); });
+$('tomenu').addEventListener('click', () => { driver = null; paintMenu(); show('menu'); });
+$('toshop').addEventListener('click', () => { driver = null; paintMenu(); paintShop(); show('shop'); });
+$('nextmap').addEventListener('click', () => { const next = MAP_ORDER[(MAP_ORDER.indexOf(mapChoice) + 1) % MAP_ORDER.length]; if (mapOpen(next)) mapChoice = next; paintMenu(); start(); });
+$('quit').addEventListener('click', () => { driver = null; paintMenu(); show('menu'); });
 $('pause').addEventListener('click', togglePause);
 $('hold').addEventListener('click', toggleHold);
 $('speed').addEventListener('click', () => { speed = speed === 1 ? 2 : 1; $('speed').classList.toggle('on', speed === 2); });
@@ -295,6 +351,15 @@ function showResult(s: GameState, me: PlayerId): void {
   $('st-trained').textContent = String(stats.trained);
   $('st-destroyed').textContent = String(stats.destroyed);
   $('st-gate').textContent = `${gate}%`;
+  // Coins and progress.
+  // A loss still pays a little, but only if you actually played (no coins for walking away).
+  const pay = !won && !draw && stats.built === 0 ? { coins: 0, firstClear: false, opened: null } : settle(mapChoice, difficulty, draw ? 'draw' : won ? 'win' : 'loss', stars);
+  $('st-coins').textContent = `+${pay.coins}`;
+  $('result-note').textContent = pay.opened ? `New map open: ${MAPS[pay.opened].name}` : pay.firstClear ? `First win here on ${difficulty}: +${REWARDS.firstClear} bonus` : '';
+  $('result-note').hidden = !$('result-note').textContent;
+  const next = MAP_ORDER[(MAP_ORDER.indexOf(mapChoice) + 1) % MAP_ORDER.length];
+  $('nextmap').hidden = !mapOpen(next);
+  $('toshop').textContent = UNLOCKS.some(u => !owns(u.id) && u.cost <= profile.coins) ? `Shop  •  ${profile.coins} coins` : 'Shop';
   show('result');
   $('hud').hidden = true;
 }
@@ -369,3 +434,5 @@ mini.width = 90; mini.height = 170;
 resize();
 show('menu');
 requestAnimationFrame(frame);
+
+paintMenu();

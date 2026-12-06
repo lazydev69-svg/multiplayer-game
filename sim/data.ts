@@ -134,3 +134,37 @@ export const RULES = {
   suddenDeathAt: 360,       // seconds; from here gates crumble and their archers stop shooting
   suddenDeathDrain: 0.01,   // share of max gate HP lost per second
 };
+
+// ---- kits and unlocks
+// A kit is what one player may use in a match. Progress only ever widens the kit (more kinds of
+// troops, towers and spells); it never makes anything stronger, so two players with different
+// progress still fight on equal numbers.
+export interface Kit { buildings: BuildingType[]; towers: TowerType[]; spells: SpellType[] }
+export const FULL_KIT: Kit = { buildings: [...BUILDING_ORDER], towers: [...TOWER_ORDER], spells: [...SPELL_ORDER] };
+export const STARTER_KIT: Kit = { buildings: ['barracks', 'archery', 'mine'], towers: ['watch'], spells: ['ulka'] };
+
+export type UnlockId = BuildingType | TowerType | SpellType;
+export interface UnlockDef { id: UnlockId; kind: 'building' | 'tower' | 'spell'; tab: 'units' | 'castle' | 'magic'; cost: number }
+/** Everything outside the starter kit, with its price in coins. Tabs follow the original game's shop. */
+export const UNLOCKS: UnlockDef[] = [
+  { id: 'stable',      kind: 'building', tab: 'units',  cost: 60 },
+  { id: 'ashram',      kind: 'building', tab: 'units',  cost: 90 },
+  { id: 'gajshala',    kind: 'building', tab: 'units',  cost: 120 },
+  { id: 'yantrashala', kind: 'building', tab: 'units',  cost: 140 },
+  { id: 'garudshala',  kind: 'building', tab: 'units',  cost: 140 },
+  { id: 'lohar',       kind: 'building', tab: 'castle', cost: 60 },
+  { id: 'agni',        kind: 'tower',    tab: 'castle', cost: 70 },
+  { id: 'sabha',       kind: 'building', tab: 'castle', cost: 80 },
+  { id: 'amrit',       kind: 'spell',    tab: 'magic',  cost: 40 },
+  { id: 'vega',        kind: 'spell',    tab: 'magic',  cost: 60 },
+  { id: 'hima',        kind: 'spell',    tab: 'magic',  cost: 60 },
+  { id: 'yagya',       kind: 'building', tab: 'magic',  cost: 80 },
+];
+/** The kit of a player who owns these unlocks. */
+export function kitFor(owned: readonly string[]): Kit {
+  const kit: Kit = { buildings: [...STARTER_KIT.buildings], towers: [...STARTER_KIT.towers], spells: [...STARTER_KIT.spells] };
+  for (const u of UNLOCKS) if (owned.includes(u.id)) (u.kind === 'building' ? kit.buildings : u.kind === 'tower' ? kit.towers : kit.spells as string[]).push(u.id as never);
+  return kit;
+}
+/** Coins paid after a match against the computer. */
+export const REWARDS = { win: { easy: 30, normal: 50, hard: 80 }, perStar: 10, loss: 10, draw: 15, firstClear: 50 };
