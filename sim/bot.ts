@@ -161,7 +161,8 @@ export function createBot(me: PlayerId, difficulty: Difficulty, seed = 1): Bot {
         if (pl.gold >= BUILDINGS[want].cost) {
           // Support buildings only fit the back row; troops prefer the front row so the back stays free.
           const all = pl.plots.map((b, i) => (b ? -1 : i)).filter(i => i >= 0);
-          const back = all.filter(i => i >= RULES.frontPlots), front = all.filter(i => i < RULES.frontPlots);
+          const layout = mapOf(s).plots;
+          const back = all.filter(i => !layout[i].front), front = all.filter(i => layout[i].front);
           const empties = BUILDINGS[want].support ? back : front.length ? front : back;
           if (empties.length) out.push({ type: 'build', plot: empties[Math.floor(rng() * empties.length)], building: want, route: pickRoute(s) });
           want = null;

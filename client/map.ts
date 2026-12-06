@@ -1,7 +1,7 @@
 // Screen-side view of the map being played. The roads themselves live in sim/maps.ts (the rules
 // need them); this file adds what only drawing and input care about.
 
-import { MAPS, MapDef, MapId, Pt, Route, WORLD_H, WORLD_W, gatePos, posOf, routePoint, slotPos } from '../sim/maps';
+import { MAPS, MapDef, MapId, Pt, Route, WORLD_H, WORLD_W, gatePos, plotAt, posOf, routePoint, slotPos } from '../sim/maps';
 import { HoldPoint, PlayerId, holdPoints } from '../sim/sim';
 
 export { WORLD_W, WORLD_H };
@@ -48,12 +48,9 @@ export function distToRoad(x: number, y: number): number {
   return best;
 }
 
-const PLOT_XS = [170, 355, 545, 730];
-const PLOT_YS = [1420, 1560];
 /** Where a player's plot sits on the map. The two forts mirror each other. */
 export function plotPos(p: PlayerId, plot: number): Pt {
-  const x = PLOT_XS[plot % 4], y = PLOT_YS[Math.floor(plot / 4)];
-  return p === 0 ? { x, y } : { x: WORLD_W - x, y: WORLD_H - y };
+  return plotAt(MAP, p, plot);
 }
 export const PLOT_R = 38;
 export const LANE_COLORS = ['#F2C230', '#E66FA8'];

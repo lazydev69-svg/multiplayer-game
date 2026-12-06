@@ -61,7 +61,8 @@ describe('maps are fair', () => {
         const near = Math.min(...map.routes.flatMap(o => o.pts.map(q => Math.hypot(q.x - mid.x, q.y - mid.y))));
         expect(near).toBeLessThan(6);
       }
-      expect(map.plotRoute.every(r => r < map.routes.length)).toBe(true);
+      expect(map.plots.every(p => p.route < map.routes.length)).toBe(true);
+      expect(map.plots.some(p => p.front) && map.plots.some(p => !p.front)).toBe(true);
     });
     it(`${id}: identical commands end in a draw`, () => {
       const s = createGame(id);

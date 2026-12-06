@@ -26,10 +26,20 @@ export interface MapDef {
   gates: number[];        // x of each gate in my wall
   routes: Route[];
   towerSlots: Pt[];       // where I can build towers: on the wall and out in the field
-  plotRoute: number[];    // default route for soldiers from each of my 8 plots
+  plots: PlotDef[];       // building plots inside my fort, front row first. Every map has its own layout
   pond: Pt | null;
   shrines: Pt[];
 }
+
+/** A building plot. Front plots sit by the wall and only take troop buildings; back plots take anything. */
+export interface PlotDef { x: number; y: number; front: boolean; route: number }
+const FRONT_Y = 1420, BACK_Y = 1560;
+/** Lay out a fort: x of each front plot, x of each back plot, and which road each plot feeds by default. */
+function fort(front: number[], back: number[], routeOf: (x: number) => number): PlotDef[] {
+  return [...front.map(x => ({ x, y: FRONT_Y, front: true, route: routeOf(x) })), ...back.map(x => ({ x, y: BACK_Y, front: false, route: routeOf(x) }))];
+}
+const oneRoad = () => 0;
+const bySide = (x: number) => (x < WORLD_W / 2 ? 0 : 1);
 
 export const mirror = (p: Pt): Pt => ({ x: WORLD_W - p.x, y: WORLD_H - p.y });
 
@@ -69,7 +79,8 @@ export const MAPS: Record<MapId, MapDef> = {
     name: 'Rajpath', blurb: 'One winding road', gates: [450],
     routes: [build(throughCentre([[450, 1300], [450, 1215], [340, 1120], [255, 985], [330, 880]]), 0)],
     towerSlots: [{ x: 300, y: 1296 }, { x: 600, y: 1296 }, { x: 440, y: 1085 }, { x: 165, y: 1015 }],
-    plotRoute: [0, 0, 0, 0, 0, 0, 0, 0],
+    // A small fort for the first map: two plots by the gate, four behind.
+    plots: fort([250, 650], [170, 355, 545, 730], oneRoad),
     pond: { x: 700, y: 1010 }, shrines: [{ x: 620, y: 890 }, { x: 150, y: 760 }],
   },
   // Two gates, two roads that never touch.
@@ -77,7 +88,7 @@ export const MAPS: Record<MapId, MapDef> = {
     name: 'Do Raha', blurb: 'Two gates, two separate roads', gates: [300, 600],
     routes: [build(leftRoad, 0), build(partner(leftRoad), 1)],
     towerSlots: [{ x: 450, y: 1296 }, { x: 150, y: 1296 }, { x: 750, y: 1296 }, { x: 300, y: 1040 }, { x: 600, y: 1040 }],
-    plotRoute: [0, 0, 1, 1, 0, 0, 1, 1],
+    plots: fort([170, 355, 545, 730], [170, 355, 545, 730], bySide),
     pond: { x: 450, y: 850 }, shrines: [{ x: 450, y: 1090 }, { x: 450, y: 640 }],
   },
   // One gate; the road forks into two branches and joins again.
@@ -85,7 +96,8 @@ export const MAPS: Record<MapId, MapDef> = {
     name: 'Sangam', blurb: 'One road forks and rejoins', gates: [450],
     routes: [build(leftLoop, 0), build(partner(leftLoop), 0)],
     towerSlots: [{ x: 300, y: 1296 }, { x: 600, y: 1296 }, { x: 450, y: 1075 }],
-    plotRoute: [0, 0, 1, 1, 0, 0, 1, 1],
+    // Four by the wall, three behind: little room for support buildings.
+    plots: fort([170, 355, 545, 730], [260, 450, 640], bySide),
     pond: { x: 450, y: 850 }, shrines: [{ x: 120, y: 1050 }, { x: 780, y: 650 }],
   },
   // Two gates; the roads cross in the middle, one on a bridge over the other.
@@ -96,7 +108,8 @@ export const MAPS: Record<MapId, MapDef> = {
       build(throughCentre([[600, 1300], [600, 1215], [700, 1110], [715, 985], [600, 895]]), 1),
     ],
     towerSlots: [{ x: 450, y: 1296 }, { x: 150, y: 1296 }, { x: 750, y: 1296 }, { x: 450, y: 985 }],
-    plotRoute: [0, 0, 1, 1, 0, 0, 1, 1],
+    // The big fort: four by the wall and six behind.
+    plots: fort([170, 355, 545, 730], [90, 234, 378, 522, 666, 810], bySide),
     pond: { x: 450, y: 1120 }, shrines: [{ x: 450, y: 560 }, { x: 110, y: 850 }],
   },
 };
@@ -124,6 +137,11 @@ export function onBridge(map: MapDef, r: number, s: number): boolean {
   return false;
 }
 
+/** Where a player's plot sits on the map. */
+export function plotAt(map: MapDef, owner: 0 | 1, plot: number): Pt {
+  const p = map.plots[plot];
+  return owner === 0 ? { x: p.x, y: p.y } : mirror(p);
+}
 export function slotPos(map: MapDef, owner: 0 | 1, slot: number): Pt {
   return owner === 0 ? map.towerSlots[slot] : mirror(map.towerSlots[slot]);
 }

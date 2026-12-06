@@ -111,7 +111,7 @@ function newPlayer(map: MapDef): Player {
   return {
     gold: RULES.startGold,
     gateHp: RULES.gateHp,
-    plots: Array.from({ length: RULES.plots }, () => null),
+    plots: map.plots.map(() => null),
     towers: map.towerSlots.map(() => null),
     spellCd: { ulka: r, amrit: r, hima: r, vega: r },
     spellLevel: { ulka: 1, amrit: 1, hima: 1, vega: 1 },
@@ -283,13 +283,13 @@ export function whyNot(s: GameState, p: PlayerId, input: Input): string | null {
     if (cost === null) return 'max level';
     return pl.gold < cost ? 'not enough gold' : null;
   }
-  if (!Number.isInteger(input.plot) || input.plot < 0 || input.plot >= RULES.plots) return 'bad plot';
+  if (!Number.isInteger(input.plot) || input.plot < 0 || input.plot >= mapOf(s).plots.length) return 'bad plot';
   const b = pl.plots[input.plot];
   if (input.type === 'build') {
     const def = BUILDINGS[input.building];
     if (!def) return 'unknown building';
     if (b) return 'plot taken';
-    if (def.support && input.plot < RULES.frontPlots) return 'front row is for troops';
+    if (def.support && mapOf(s).plots[input.plot].front) return 'front row is for troops';
     if (input.route !== undefined && !routeOk(s, input.route)) return 'bad route';
     return pl.gold < def.cost ? 'not enough gold' : null;
   }
@@ -347,7 +347,7 @@ function applyInput(s: GameState, p: PlayerId, input: Input, events: GameEvent[]
     case 'build': {
       const def = BUILDINGS[input.building];
       pl.gold -= def.cost;
-      pl.plots[input.plot] = { type: input.building, level: 1, spent: def.cost, buildLeft: def.buildTime, spawnLeft: def.spawnEvery * 0.4, route: input.route ?? mapOf(s).plotRoute[input.plot], rushCd: 0, research: null };
+      pl.plots[input.plot] = { type: input.building, level: 1, spent: def.cost, buildLeft: def.buildTime, spawnLeft: def.spawnEvery * 0.4, route: input.route ?? mapOf(s).plots[input.plot].route, rushCd: 0, research: null };
       return;
     }
     case 'upgrade': {

@@ -308,7 +308,7 @@ export function paintBackground(): HTMLCanvasElement {
   });
 
   // ---- Plots: a stone kerb around dug earth.
-  for (const p of [0, 1] as PlayerId[]) for (let i = 0; i < 8; i++) {
+  for (const p of [0, 1] as PlayerId[]) for (let i = 0; i < MAP.plots.length; i++) {
     const q = plotPos(p, i);
     c.fillStyle = 'rgba(60,40,20,0.3)'; ell(c, q.x + 2, q.y + 4, PLOT_R + 5, PLOT_R * 0.62 + 4); c.fill();
     ell(c, q.x, q.y, PLOT_R, PLOT_R * 0.62); c.fillStyle = '#8C6A3E'; c.fill();

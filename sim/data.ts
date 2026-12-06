@@ -106,7 +106,6 @@ export const SPELL_ORDER: SpellType[] = ['ulka', 'amrit', 'hima', 'vega'];
 
 export const RULES = {
   tickRate: 10,             // simulation steps per second
-  plots: 8,                 // building plots per fort
   gateHp: 2200,
   startGold: 280,
   goldPerSec: 4,
@@ -115,7 +114,6 @@ export const RULES = {
   sellRefund: 0.5,          // share of everything spent on a building
   levelSpawnFactor: [1, 0.75, 0.55],   // spawn interval multiplier by building level
   levelStatFactor: [1, 1.3, 1.65],     // hp and damage multiplier of soldiers by building level (their tier)
-  frontPlots: 4,                       // plots 0..3 are the front row: troop buildings only
   levelIncomeFactor: [1, 1.8, 2.6],    // mine income multiplier by level
   gateArchers: { damage: 9, interval: 1.1, range: 130 },   // weak on purpose: real defence comes from towers
   towerLevelFactor: [1, 1.35, 1.7],   // tower damage multiplier by level

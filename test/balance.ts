@@ -4,7 +4,7 @@
 import { BUILDINGS, BUILDING_ORDER, BuildingType } from '../sim/data';
 import { MAP_ORDER, MapId } from '../sim/maps';
 import { Difficulty, createBot } from '../sim/bot';
-import { createGame, step, GameState, Input, PlayerId } from '../sim/sim';
+import { createGame, mapOf, step, GameState, Input, PlayerId } from '../sim/sim';
 
 function match(a: Difficulty, b: Difficulty, seed: number, map: MapId = 'rajpath') {
   const s = createGame(map);
@@ -38,7 +38,7 @@ function spam(a: BuildingType, b: BuildingType): string {
   const s: GameState = createGame();
   let plot = 0;
   while (s.winner === null && s.time < 900) {
-    const p = plot % 8;
+    const p = plot % mapOf(s).plots.length;
     step(s, [[{ type: 'build', plot: p, building: a }], [{ type: 'build', plot: p, building: b }]]);
     plot++;
   }

@@ -52,7 +52,7 @@ let driver: Driver | null = null;
 let difficulty: Difficulty = 'normal';
 let mapChoice: MapId = 'rajpath';
 let roadChoice: (number | null)[] = [];   // per plot: a road picked in the build menu, or null for that plot's default
-const roadFor = (plot: number) => roadChoice[plot] ?? MAP.plotRoute[plot];
+const roadFor = (plot: number) => roadChoice[plot] ?? MAP.plots[plot].route;
 let armed: SpellType | null = null;
 let ring: Ring | null = null;
 let aim = { x: WORLD_W / 2, y: WORLD_H / 2 };
@@ -170,7 +170,7 @@ function tap(p: { x: number; y: number }): void {
     const q = towerPos(me, i);
     if (Math.abs(p.x - q.x) < 30 && p.y > q.y - 110 && p.y < q.y + 30) { ring = renderer.towerRingFor(s, me, i); return; }
   }
-  for (let i = 0; i < RULES.plots; i++) {
+  for (let i = 0; i < MAP.plots.length; i++) {
     const q = plotPos(me, i);
     const built = s.players[me].plots[i] !== null;
     const hit = built ? Math.abs(p.x - q.x) < 44 && p.y > q.y - 78 && p.y < q.y + 24 : Math.hypot(p.x - q.x, (p.y - q.y) / 0.7) < PLOT_R + 8;

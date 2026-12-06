@@ -277,7 +277,7 @@ export class Renderer {
     const items: RingItem[] = [];
     if (!b) {
       // Front row: troop buildings only. Back row: those plus the mine and the research buildings.
-      const kinds = BUILDING_ORDER.filter(k => plot >= RULES.frontPlots || !BUILDINGS[k].support);
+      const kinds = BUILDING_ORDER.filter(k => !MAP.plots[plot].front || !BUILDINGS[k].support);
       const wide = kinds.length > 9 ? 132 : kinds.length > 6 ? 108 : RING_R;
       const rad = wide * f;
       const c2 = wide > RING_R ? this.ringCentre(plotPos(me, plot), wide) : { cx, cy };
