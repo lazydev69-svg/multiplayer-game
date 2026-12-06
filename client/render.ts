@@ -1,9 +1,9 @@
 // Draws one frame: the map, forts, buildings, soldiers, effects, the build ring and the minimap.
 // The renderer reads the game state and never changes it.
 
-import { BUILDINGS, BUILDING_ORDER, RULES, SPELLS, TOWERS, TOWER_ORDER, UNITS, BuildingType, SpellType, TowerType, UnitType } from '../sim/data';
+import { BUILDINGS, BUILDING_ORDER, RESEARCH, RULES, SPELLS, TOWERS, TOWER_ORDER, UNITS, BuildingType, ResearchId, SpellType, TowerType, UnitType } from '../sim/data';
 import { posOf } from '../sim/maps';
-import { Building, GameEvent, GameState, PlayerId, Unit, rushCost, sellValue, suddenDeath, towerUpgradeCost, upgradeCost, whyNot } from '../sim/sim';
+import { Building, GameEvent, GameState, PlayerId, Unit, researchCost, rushCost, sellValue, spawnInterval, suddenDeath, towerReach, towerUpgradeCost, upgradeCost, whyNot } from '../sim/sim';
 import { INK, SOLDIER_H, SOLDIER_W, TEAM, drawBridge, drawBuilding, drawGate, drawIcon, drawSoldier, drawTower, paintBackground, rr } from './art';
 import { BRIDGES, LANE_COLORS, MAP, PLOT_R, POND, ROADS, WALL_Y, WORLD_H, WORLD_W, gatesOf, plotPos, towerPos } from './map';
 
@@ -18,14 +18,14 @@ interface Decal { kind: 'crater' | 'frost' | 'heal' | 'shadow'; x: number; y: nu
 interface Corpse { type: UnitType; owner: PlayerId; x: number; y: number; flip: number; t: number }
 interface Floater { x: number; y: number; t: number; text: string; color: string; size: number }
 
-export interface RingItem { kind: BuildingType | TowerType | 'upgrade' | 'sell' | 'rush' | 'lane0' | 'lane1'; x: number; y: number; label: string; sub: string; enabled: boolean }
+export interface RingItem { kind: BuildingType | TowerType | ResearchId | 'upgrade' | 'sell' | 'rush' | 'lane0' | 'lane1'; x: number; y: number; label: string; sub: string; enabled: boolean }
 /** The menu that opens on a plot or a tower slot. `range` draws that tower's reach as a circle around `rangeAt`. */
-export interface Ring { target: 'plot' | 'tower'; index: number; x: number; y: number; items: RingItem[]; title: string; range?: number; rangeAt?: { x: number; y: number } }
+export interface Ring { target: 'plot' | 'tower'; index: number; x: number; y: number; items: RingItem[]; title: string; range?: number; rangeAt?: { x: number; y: number }; wheel?: number }
 
 const SPELL_COLOR: Record<SpellType, string> = { ulka: '#F2552C', amrit: '#3FB86B', hima: '#6CC8F2', vega: '#FFC93C' };
 const RING_R = 82;
 const ITEM_R = 27;
-const SHORT: Record<BuildingType, string> = { barracks: 'Soldier', archery: 'Archer', stable: 'Cavalry', ashram: 'Sage', gajshala: 'Elephant', mine: 'Mine' };
+const SHORT: Record<BuildingType, string> = { barracks: 'Soldier', archery: 'Archer', stable: 'Cavalry', ashram: 'Sage', gajshala: 'Elephant', mine: 'Mine', lohar: 'Smith', yagya: 'Magic', sabha: 'Council' };
 const UNIT_K = 0.5;          // soldiers are drawn at half their design size
 const ATTACK_ANIM = 0.42;   // seconds a strike animation lasts
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -49,6 +49,7 @@ export class Renderer {
   private flash = 0;
   private clock = 0;
   private dt = 0;
+  private lastState: GameState | null = null;
   private canFilter = typeof (document.createElement('canvas').getContext('2d') as any).filter === 'string';
   me: PlayerId = 0;
   camY = WORLD_H;         // top of the view in map units; clamped every frame
@@ -181,6 +182,12 @@ export class Renderer {
         this.plotPop.set(`${e.owner}:${e.plot}`, this.clock);
         this.dust(q.x, q.y, 16, 'rgba(240,225,190,0.95)', 90);
         this.emit(8, () => ({ x: q.x + rand(-30, 30), y: q.y - rand(10, 60), vy: -40, life: 0.7, size: rand(5, 8), color: '#FFD23F', shape: 'star' as const, spin: 6 }));
+      } else if (e.type === 'researched') {
+        const q = plotPos(e.owner, e.plot);
+        this.plotPop.set(`${e.owner}:${e.plot}`, this.clock);
+        this.emit(2, i => ({ x: q.x, y: q.y - 30, life: 0.5 + i * 0.15, size: 10, grow: 190 - i * 50, color: i ? '#FFFFFF' : '#B79BF0', shape: 'ring' as const }));
+        this.emit(16, i => { const a = (i / 16) * 6.28; return { x: q.x, y: q.y - 34, vx: Math.cos(a) * 100, vy: Math.sin(a) * 100 - 30, drag: 2, life: 0.8, size: rand(5, 9), color: i % 2 ? '#B79BF0' : '#FFD23F', shape: 'star' as const, spin: 8 }; });
+        if (e.owner === this.me) this.floaters.push({ x: q.x, y: q.y - 70, t: 0, text: `${RESEARCH[e.id].name} ready`, color: '#E6DCFF', size: 14 });
       } else if (e.type === 'upgraded') {
         const q = plotPos(e.owner, e.plot);
         this.plotPop.set(`${e.owner}:${e.plot}`, this.clock);
@@ -247,10 +254,10 @@ export class Renderer {
 
   // ---------- build ring
 
-  private ringCentre(q: { x: number; y: number }): { cx: number; cy: number; f: number } {
+  private ringCentre(q: { x: number; y: number }, radius = RING_R): { cx: number; cy: number; f: number } {
     const f = this.ringK;
-    const reach = (RING_R + ITEM_R) * f;
-    return { f, cx: Math.max(reach + 6, Math.min(WORLD_W - reach - 6, q.x)), cy: Math.max(this.camY - this.offY + reach + 60 * f, Math.min(WORLD_H - reach - 22 * f, q.y - 14)) };
+    const reach = (radius + ITEM_R) * f;
+    return { f, cx: Math.max(reach + 6, Math.min(WORLD_W - reach - 6, q.x)), cy: Math.max(this.camY - this.offY + reach + 60 * f, Math.min(this.camY - this.offY + this.viewH - reach - 96 * f, WORLD_H - reach - 22 * f, q.y - 14)) };
   }
 
   /** Menu for one of my plots. `buildRoute` is the road a new building here will send soldiers down. */
@@ -261,28 +268,48 @@ export class Renderer {
     const multi = MAP.routes.length > 1;
     const items: RingItem[] = [];
     if (!b) {
-      BUILDING_ORDER.forEach((kind, i) => {
-        const a = -Math.PI / 2 + (i * Math.PI * 2) / BUILDING_ORDER.length;
+      // Front row: troop buildings only. Back row: those plus the mine and the research buildings.
+      const kinds = BUILDING_ORDER.filter(k => plot >= RULES.frontPlots || !BUILDINGS[k].support);
+      const rad = (kinds.length > 6 ? 108 : RING_R) * f;
+      const c2 = kinds.length > 6 ? this.ringCentre(plotPos(me, plot), 108) : { cx, cy };
+      kinds.forEach((kind, i) => {
+        const a = -Math.PI / 2 + (i * Math.PI * 2) / kinds.length;
         const cost = BUILDINGS[kind].cost;
-        items.push({ kind, x: cx + Math.cos(a) * RING_R * f, y: cy + Math.sin(a) * RING_R * f, label: String(cost), sub: SHORT[kind], enabled: gold >= cost });
+        items.push({ kind, x: c2.cx + Math.cos(a) * rad, y: c2.cy + Math.sin(a) * rad, label: String(cost), sub: SHORT[kind], enabled: gold >= cost });
       });
-      if (multi) items.push({ kind: buildRoute ? 'lane1' : 'lane0', x: cx, y: cy, label: `Road ${buildRoute + 1}`, sub: 'tap to switch', enabled: true });
-      return { target: 'plot', index: plot, x: cx, y: cy, items, title: 'Build' };
+      if (multi) items.push({ kind: buildRoute ? 'lane1' : 'lane0', x: c2.cx, y: c2.cy, label: `Road ${buildRoute + 1}`, sub: 'tap to switch', enabled: true });
+      return { target: 'plot', index: plot, x: c2.cx, y: c2.cy, items, title: 'Build', wheel: rad / f };
     }
     // A built building: its options fan out in an arc above it.
     const opts: Omit<RingItem, 'x' | 'y'>[] = [];
+    const def = BUILDINGS[b.type];
+    const pl = s.players[me];
+    let title = `${def.name}  Lv ${b.level}`;
+    if (def.researches.length) {
+      // A research building: one item per research, showing the next step and its price.
+      title = b.research ? `${def.name}: researching ${RESEARCH[b.research.id].name}` : def.name;
+      for (const id of def.researches) {
+        const level = pl.research[id], cost = researchCost(pl, id);
+        const busy = b.research?.id === id;
+        opts.push({ kind: id, label: busy ? `${Math.ceil(b.research!.left)}s` : cost === null ? 'MAX' : String(cost), sub: cost === null ? RESEARCH[id].steps[2] : RESEARCH[id].steps[level], enabled: whyNot(s, me, { type: 'research', plot, id }) === null });
+      }
+    } else if (def.unit) {
+      const tiers = UNITS[def.unit].tiers;
+      title = `${def.name}  Lv ${b.level}: trains ${tiers[b.level - 1]}`;
+    }
     const up = upgradeCost(b);
-    opts.push({ kind: 'upgrade', label: up === null ? 'MAX' : String(up), sub: 'Upgrade', enabled: up !== null && gold >= up && b.buildLeft <= 0 });
+    if (def.upgradeCosts.length) opts.push({ kind: 'upgrade', label: up === null ? 'MAX' : String(up), sub: up === null || !def.unit ? 'Upgrade' : `to ${UNITS[def.unit].tiers[b.level]}`, enabled: up !== null && gold >= up && b.buildLeft <= 0 });
     const rush = rushCost(b);
     if (rush !== null) opts.push({ kind: 'rush', label: String(rush), sub: 'Extra unit', enabled: whyNot(s, me, { type: 'rush', plot }) === null });
     if (multi && BUILDINGS[b.type].unit) opts.push({ kind: b.route ? 'lane1' : 'lane0', label: `Road ${b.route + 1}`, sub: 'switch road', enabled: true });
     opts.push({ kind: 'sell', label: '+' + sellValue(b), sub: 'Sell', enabled: true });
-    const spread = opts.length > 3 ? 2.3 : opts.length > 2 ? 1.8 : 1.2;
+    const spread = opts.length > 4 ? 3.2 : opts.length > 3 ? 2.6 : opts.length > 2 ? 1.9 : 1.2;
     opts.forEach((o, i) => {
       const a = -Math.PI / 2 + (opts.length === 1 ? 0 : (i / (opts.length - 1) - 0.5) * spread);
-      items.push({ ...o, x: cx + Math.cos(a) * 92 * f, y: cy + Math.sin(a) * 92 * f + 30 * f });
+      const rad = opts.length > 4 ? 124 : 104;
+      items.push({ ...o, x: cx + Math.cos(a) * rad * f, y: cy + Math.sin(a) * rad * f + 40 * f });
     });
-    return { target: 'plot', index: plot, x: cx, y: cy, items, title: `${BUILDINGS[b.type].name}  Lv ${b.level}` };
+    return { target: 'plot', index: plot, x: cx, y: cy, items, title };
   }
 
   /** Menu for one of my tower slots. It also shows the circle that tower can reach. */
@@ -302,7 +329,7 @@ export class Renderer {
     const up = towerUpgradeCost(t);
     items.push({ kind: 'upgrade', x: cx - 50 * f, y: cy - 52 * f, label: up === null ? 'MAX' : String(up), sub: 'Upgrade', enabled: up !== null && gold >= up && t.buildLeft <= 0 });
     items.push({ kind: 'sell', x: cx + 50 * f, y: cy - 52 * f, label: '+' + sellValue(t), sub: 'Sell', enabled: true });
-    return { target: 'tower', index: slot, x: cx, y: cy, items, title: `${TOWERS[t.type].name}  Lv ${t.level}`, range: TOWERS[t.type].range, rangeAt: q };
+    return { target: 'tower', index: slot, x: cx, y: cy, items, title: `${TOWERS[t.type].name}  Lv ${t.level}`, range: towerReach(s.players[me], t), rangeAt: q };
   }
 
   hitRing(ring: Ring, x: number, y: number): RingItem | null {
@@ -313,10 +340,10 @@ export class Renderer {
   private drawRing(c: Ctx, ring: Ring): void {
     const f = this.ringK;
     c.save();
-    const wheel = ring.items.length > 4;
+    const wheel = ring.wheel !== undefined;
     if (wheel) {
       c.strokeStyle = 'rgba(58,38,22,0.75)'; c.lineWidth = 7 * f; c.setLineDash([3 * f, 9 * f]); c.lineCap = 'round';
-      c.beginPath(); c.arc(ring.x, ring.y, RING_R * f, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
+      c.beginPath(); c.arc(ring.x, ring.y, (ring.wheel ?? RING_R) * f, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
     }
     c.textAlign = 'center'; c.textBaseline = 'middle';
     for (const it of ring.items) {
@@ -337,7 +364,7 @@ export class Renderer {
       c.restore();
     }
     if (!wheel) {
-      const ty = ring.y - 108 * f;
+      const ty = ring.y - (ring.items.length > 4 ? 124 : 104) * f;
       c.font = `800 ${14 * f}px system-ui, sans-serif`;
       c.strokeStyle = INK; c.lineWidth = 4 * f; c.strokeText(ring.title, ring.x, ty);
       c.fillStyle = '#FFFFFF'; c.fillText(ring.title, ring.x, ty);
@@ -352,6 +379,7 @@ export class Renderer {
     this.me = me;
     this.clock += dt;
     this.dt = dt;
+    this.lastState = s;
     this.layout();
     this.quake = Math.max(0, this.quake - dt);
     this.flash = Math.max(0, this.flash - dt);
@@ -559,7 +587,8 @@ export class Renderer {
     }
     let frac = -1, color = '#FFD23F';
     if (b.buildLeft > 0) frac = rise;
-    else if (def.unit) { frac = 1 - b.spawnLeft / (def.spawnEvery * RULES.levelSpawnFactor[b.level - 1]); color = TEAM[p].light; }
+    else if (b.research) { frac = 1 - b.research.left / RESEARCH[b.research.id].time; color = '#B79BF0'; }
+    else if (def.unit) { frac = 1 - b.spawnLeft / spawnInterval(this.lastState!.players[p], b); color = TEAM[p].light; }
     if (frac >= 0) {
       c.fillStyle = 'rgba(40,25,12,0.7)'; rr(c, o.x - 20, o.y + 17, 40, 6, 3); c.fill();
       c.fillStyle = color; rr(c, o.x - 19, o.y + 18, Math.max(3, 38 * Math.max(0, Math.min(1, frac))), 4, 2); c.fill();
@@ -593,7 +622,7 @@ export class Renderer {
     c.scale(flip * k, k * breathe);
     c.translate(-recoil, -bob);
     if (hurt && this.canFilter) c.filter = 'brightness(2.4) saturate(0.4)';
-    drawSoldier(c, u.type, u.owner, moving ? this.clock : 0, u.id, atk);
+    drawSoldier(c, u.type, u.owner, moving ? this.clock : 0, u.id, atk, u.level);
     c.filter = 'none';
     c.restore();
     if (u.slowLeft > 0) {

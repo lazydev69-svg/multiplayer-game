@@ -5,7 +5,7 @@
 // against the computer. Online play adds a second driver that sends commands to the server and
 // receives states, and nothing else in this file has to change.
 
-import { RULES, SPELLS, SPELL_ORDER, SpellType } from '../sim/data';
+import { BUILDINGS, BuildingType, RESEARCH, ResearchId, RULES, SPELLS, SPELL_ORDER, SpellType } from '../sim/data';
 import { MAPS, MAP_ORDER, MapId } from '../sim/maps';
 import { Bot, Difficulty, createBot } from '../sim/bot';
 import { GameEvent, GameState, Input, PlayerId, createGame, incomeOf, spellCooldown, spellUpCost, step, suddenDeath } from '../sim/sim';
@@ -152,13 +152,14 @@ function tap(p: { x: number; y: number }): void {
         return;   // keep the menu open
       }
       if (it.kind === 'rush') { driver.send({ type: 'rush', plot: i }); return; }
+      if (it.kind in RESEARCH) { driver.send({ type: 'research', plot: i, id: it.kind as ResearchId }); return; }
       if (ring.target === 'tower') {
         if (it.kind === 'upgrade') driver.send({ type: 'towerUp', slot: i });
         else if (it.kind === 'sell') driver.send({ type: 'towerSell', slot: i });
         else if (it.kind === 'watch' || it.kind === 'agni') { driver.send({ type: 'tower', slot: i, tower: it.kind }); everBuilt = true; stats.built++; }
       } else if (it.kind === 'upgrade') driver.send({ type: 'upgrade', plot: i });
       else if (it.kind === 'sell') driver.send({ type: 'sell', plot: i });
-      else if (it.kind !== 'watch' && it.kind !== 'agni') { driver.send({ type: 'build', plot: i, building: it.kind, route: roadFor(i) }); everBuilt = true; stats.built++; }
+      else if (it.kind in BUILDINGS) { driver.send({ type: 'build', plot: i, building: it.kind as BuildingType, route: roadFor(i) }); everBuilt = true; stats.built++; }
       ring = null;
       return;
     }

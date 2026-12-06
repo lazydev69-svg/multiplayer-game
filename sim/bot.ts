@@ -1,8 +1,8 @@
 // The computer opponent. It only produces the same Inputs a human can, so it cannot cheat,
 // and it runs anywhere the sim runs (browser now, server later for filling empty rooms).
 
-import { BUILDINGS, SPELLS, TOWERS, BuildingType, UnitType } from './data';
-import { GameState, Input, PlayerId, Unit, mapOf, rushCost, spellUpCost, threatTo, towerUpgradeCost, upgradeCost, whyNot } from './sim';
+import { BUILDINGS, RULES, SPELLS, TOWERS, BuildingType, ResearchId, UnitType } from './data';
+import { GameState, Input, PlayerId, Unit, mapOf, researchCost, rushCost, spellUpCost, threatTo, towerUpgradeCost, upgradeCost, whyNot } from './sim';
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
 
@@ -36,7 +36,7 @@ export function createBot(me: PlayerId, difficulty: Difficulty, seed = 1): Bot {
   let want: BuildingType | null = null;
 
   function countBuildings(s: GameState, p: PlayerId): Record<BuildingType, number> {
-    const c: Record<BuildingType, number> = { barracks: 0, archery: 0, stable: 0, ashram: 0, gajshala: 0, mine: 0 };
+    const c: Record<BuildingType, number> = { barracks: 0, archery: 0, stable: 0, ashram: 0, gajshala: 0, mine: 0, lohar: 0, yagya: 0, sabha: 0 };
     for (const b of s.players[p].plots) if (b) c[b.type]++;
     return c;
   }
@@ -85,6 +85,8 @@ export function createBot(me: PlayerId, difficulty: Difficulty, seed = 1): Bot {
     }
     if (total === 1) return 'archery';
     if (mine.mine < cfg.mines && threat(s) < 0.6 && total >= 3) return 'mine';
+    // One blacksmith once the army is going: its researches lift every soldier.
+    if (cfg.upgrades && mine.lohar === 0 && total >= 4 && threat(s) < 0.6) return 'lohar';
     // Answer what the enemy is fielding (their buildings tell us what is coming).
     const ranged = theirs.archery + theirs.ashram, foesRanged = foes.dhanvi + foes.tapasvi;
     if ((ranged >= 2 || foesRanged >= 4) && mine.stable < Math.ceil(ranged / 2)) return 'stable';
@@ -150,8 +152,11 @@ export function createBot(me: PlayerId, difficulty: Difficulty, seed = 1): Bot {
         if (!want) want = chooseBuilding(s);
         if (danger > 0.8 && pl.gold < BUILDINGS[want].cost && pl.gold >= BUILDINGS.barracks.cost) want = 'barracks';
         if (pl.gold >= BUILDINGS[want].cost) {
-          const empties = pl.plots.map((b, i) => (b ? -1 : i)).filter(i => i >= 0);
-          out.push({ type: 'build', plot: empties[Math.floor(rng() * empties.length)], building: want, route: pickRoute(s) });
+          // Support buildings only fit the back row; troops prefer the front row so the back stays free.
+          const all = pl.plots.map((b, i) => (b ? -1 : i)).filter(i => i >= 0);
+          const back = all.filter(i => i >= RULES.frontPlots), front = all.filter(i => i < RULES.frontPlots);
+          const empties = BUILDINGS[want].support ? back : front.length ? front : back;
+          if (empties.length) out.push({ type: 'build', plot: empties[Math.floor(rng() * empties.length)], building: want, route: pickRoute(s) });
           want = null;
         }
         if (!cfg.upgrades || pl.gold < 320) return out;
@@ -168,6 +173,14 @@ export function createBot(me: PlayerId, difficulty: Difficulty, seed = 1): Bot {
           if (!t || t.buildLeft > 0) return;
           const cost = towerUpgradeCost(t);
           if (cost !== null && cost < bestCost) { bestCost = cost; best = { type: 'towerUp', slot: i }; }
+        });
+        // Research: the cheapest one on offer in any idle research building.
+        pl.plots.forEach((b, i) => {
+          if (!b || b.buildLeft > 0 || b.research) return;
+          for (const id of BUILDINGS[b.type].researches as ResearchId[]) {
+            const cost = researchCost(pl, id);
+            if (cost !== null && cost < bestCost && !whyNot(s, me, { type: 'research', plot: i, id })) { bestCost = cost; best = { type: 'research', plot: i, id }; }
+          }
         });
         const reserve = free >= 0 ? 200 : 0;
         if (best && pl.gold >= bestCost + reserve) out.push(best);

@@ -32,10 +32,10 @@ describe('economy', () => {
   });
   it('a finished mine raises income, and selling refunds half', () => {
     const s = createGame();
-    run(s, BUILDINGS.mine.buildTime + 1, [[{ type: 'build', plot: 3, building: 'mine' }], []]);
+    run(s, BUILDINGS.mine.buildTime + 1, [[{ type: 'build', plot: 4, building: 'mine' }], []]);
     expect(incomeOf(s, 0)).toBeCloseTo(RULES.goldPerSec + BUILDINGS.mine.income, 5);
-    step(s, [[{ type: 'sell', plot: 3 }], []]);
-    expect(s.players[0].plots[3]).toBeNull();
+    step(s, [[{ type: 'sell', plot: 4 }], []]);
+    expect(s.players[0].plots[4]).toBeNull();
   });
   it('buy extra unit gives a soldier at once, costs gold, and has a short cooldown', () => {
     const s = createGame();
@@ -134,6 +134,38 @@ describe('fighting in map space', () => {
       return g.units[0].s;
     };
     expect(walk(true)).toBeGreaterThan(walk(false) + 30);
+  });
+});
+
+describe('research and tiers', () => {
+  it('support buildings only fit the back row', () => {
+    const s = createGame();
+    s.players[0].gold = 2000;
+    expect(whyNot(s, 0, { type: 'build', plot: 0, building: 'lohar' })).toBe('front row is for troops');
+    expect(whyNot(s, 0, { type: 'build', plot: 5, building: 'lohar' })).toBeNull();
+    expect(whyNot(s, 0, { type: 'build', plot: 5, building: 'barracks' })).toBeNull();
+  });
+  it('a research takes time, then improves soldiers for the rest of the match', () => {
+    const s = createGame();
+    s.players[0].gold = 3000;
+    run(s, 5, [[{ type: 'build', plot: 4, building: 'lohar' }], []]);
+    expect(whyNot(s, 0, { type: 'research', plot: 4, id: 'tax' })).toBe('not offered here');
+    step(s, [[{ type: 'research', plot: 4, id: 'health' }], []]);
+    expect(s.players[0].research.health).toBe(0);
+    expect(whyNot(s, 0, { type: 'research', plot: 4, id: 'blade' })).toBe('busy');
+    run(s, 7);
+    expect(s.players[0].research.health).toBe(1);
+    run(s, 10, [[{ type: 'build', plot: 0, building: 'barracks' }], []]);
+    expect(s.units.find(u => u.owner === 0)!.maxHp).toBeGreaterThan(90);
+  });
+  it('a level 3 building trains a much tougher soldier than a level 1', () => {
+    const s = createGame();
+    s.players[0].gold = 3000;
+    run(s, 4, [[{ type: 'build', plot: 0, building: 'barracks' }], []]);
+    run(s, 1, [[{ type: 'upgrade', plot: 0 }], []]);
+    run(s, 12, [[{ type: 'upgrade', plot: 0 }], []]);
+    const best = Math.max(...s.units.filter(u => u.owner === 0).map(u => u.maxHp));
+    expect(best).toBeGreaterThan(90 * 1.6);
   });
 });
 

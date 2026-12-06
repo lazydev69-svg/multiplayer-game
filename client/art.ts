@@ -1,7 +1,7 @@
 // Every picture in the game is drawn here with canvas shapes. There are no image files.
 // Style: flat colours, a dark outline, one highlight and one shadow per shape.
 
-import { BuildingType, TowerType, UnitType } from '../sim/data';
+import { BuildingType, ResearchId, TowerType, UnitType } from '../sim/data';
 import { PlayerId } from '../sim/sim';
 import { BRIDGES, BridgeArt, LANE_COLORS, MAP, PLOT_R, POND, ROADS, Route, SHRINES, WALL_Y, WORLD_H, WORLD_W, distToRoad, gatesOf, plotPos, slotOnWall, towerPos } from './map';
 
@@ -403,7 +403,7 @@ export function drawGate(c: Ctx, p: PlayerId, gx: number, hpFrac: number, shake:
 
 // ---------------------------------------------------------------- icons (used in the build ring and on buildings)
 
-export function drawIcon(c: Ctx, kind: BuildingType | TowerType | 'lane0' | 'lane1' | 'rush' | 'upgrade' | 'sell' | 'cancel', x: number, y: number, s: number): void {
+export function drawIcon(c: Ctx, kind: BuildingType | TowerType | ResearchId | 'lane0' | 'lane1' | 'rush' | 'upgrade' | 'sell' | 'cancel', x: number, y: number, s: number): void {
   c.save(); c.translate(x, y); c.scale(s, s); c.lineCap = 'round'; c.lineJoin = 'round';
   if (kind === 'barracks') {
     c.strokeStyle = '#E9E4D8'; c.lineWidth = 3.4; c.beginPath(); c.moveTo(-7, 8); c.lineTo(7, -8); c.moveTo(7, 8); c.lineTo(-7, -8); c.stroke();
@@ -435,6 +435,48 @@ export function drawIcon(c: Ctx, kind: BuildingType | TowerType | 'lane0' | 'lan
   } else if (kind === 'lane0' || kind === 'lane1') {
     c.strokeStyle = '#3A2616'; c.lineWidth = 2.5; c.beginPath(); c.moveTo(-6, 9); c.lineTo(-6, -10); c.stroke();
     c.fillStyle = LANE_COLORS[kind === 'lane0' ? 0 : 1]; c.beginPath(); c.moveTo(-6, -10); c.lineTo(9, -5); c.lineTo(-6, 0); c.closePath(); c.fill(); c.strokeStyle = '#3A2616'; c.lineWidth = 1.2; c.stroke();
+  } else if (kind === 'lohar' || kind === 'blade') {
+    // Anvil and hammer (blacksmith), or a blade.
+    if (kind === 'lohar') {
+      c.fillStyle = '#5A5560'; c.beginPath(); c.moveTo(-9, 1); c.lineTo(9, 1); c.lineTo(5, 5); c.lineTo(5, 9); c.lineTo(-5, 9); c.lineTo(-5, 5); c.closePath(); c.fill();
+      c.strokeStyle = '#8A5A2B'; c.lineWidth = 2.6; c.beginPath(); c.moveTo(-6, -10); c.lineTo(3, -2); c.stroke();
+      c.fillStyle = '#C9C2B4'; c.fillRect(-1, -6, 8, 5);
+    } else {
+      c.strokeStyle = '#E9E4D8'; c.lineWidth = 4; c.beginPath(); c.moveTo(-6, 7); c.lineTo(7, -9); c.stroke();
+      c.strokeStyle = '#E0A22A'; c.lineWidth = 3; c.beginPath(); c.moveTo(-9, 2); c.lineTo(-3, 8); c.stroke();
+    }
+  } else if (kind === 'arrow') {
+    c.strokeStyle = '#E9E4D8'; c.lineWidth = 2.4;
+    for (const o of [-5, 0, 5]) { c.beginPath(); c.moveTo(-8 + o * 0.3, 8 + o); c.lineTo(6 + o * 0.3, -6 + o); c.stroke(); c.beginPath(); c.moveTo(6 + o * 0.3, -6 + o); c.lineTo(1 + o * 0.3, -6 + o); c.moveTo(6 + o * 0.3, -6 + o); c.lineTo(6 + o * 0.3, -1 + o); c.stroke(); }
+  } else if (kind === 'armour') {
+    c.fillStyle = '#C9C2B4'; c.beginPath(); c.moveTo(-8, -8); c.lineTo(8, -8); c.lineTo(8, 1); c.quadraticCurveTo(6, 8, 0, 10); c.quadraticCurveTo(-6, 8, -8, 1); c.closePath(); c.fill();
+    c.fillStyle = '#E0A22A'; c.fillRect(-1.2, -6, 2.4, 13); c.fillRect(-6, -2, 12, 2.4);
+  } else if (kind === 'health') {
+    c.fillStyle = '#E5533C'; c.beginPath(); c.moveTo(0, 9); c.bezierCurveTo(-13, 0, -8, -11, 0, -4); c.bezierCurveTo(8, -11, 13, 0, 0, 9); c.fill();
+  } else if (kind === 'yagya' || kind === 'spellPower') {
+    c.fillStyle = '#B79BF0'; c.beginPath(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, r = i % 2 ? 4.5 : 10; c.lineTo(Math.cos(a) * r, Math.sin(a) * r); } c.closePath(); c.fill();
+    c.fillStyle = '#FFFFFF'; circle(c, 0, 0, 2.6); c.fill();
+  } else if (kind === 'spellHaste') {
+    c.fillStyle = '#DCEBFF'; c.beginPath(); c.moveTo(-7, -9); c.lineTo(7, -9); c.lineTo(0, 0); c.closePath(); c.fill(); c.beginPath(); c.moveTo(-7, 9); c.lineTo(7, 9); c.lineTo(0, 0); c.closePath(); c.fill();
+    c.strokeStyle = '#8A5A2B'; c.lineWidth = 2; c.beginPath(); c.moveTo(-8, -9); c.lineTo(8, -9); c.moveTo(-8, 9); c.lineTo(8, 9); c.stroke();
+  } else if (kind === 'sagePower') {
+    c.fillStyle = '#FFE27A'; circle(c, 0, -3, 6); c.fill();
+    c.strokeStyle = '#8A5A2B'; c.lineWidth = 2.6; c.beginPath(); c.moveTo(0, 3); c.lineTo(0, 11); c.stroke();
+    c.strokeStyle = '#FFFFFF'; c.lineWidth = 1.6; for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; c.beginPath(); c.moveTo(Math.cos(a) * 8, -3 + Math.sin(a) * 8); c.lineTo(Math.cos(a) * 11, -3 + Math.sin(a) * 11); c.stroke(); }
+  } else if (kind === 'sabha' || kind === 'turrets') {
+    if (kind === 'sabha') {
+      c.fillStyle = '#E9D9B8'; c.fillRect(-9, -1, 18, 10); c.fillStyle = '#EE8A2A'; c.beginPath(); c.moveTo(-11, -1); c.lineTo(0, -10); c.lineTo(11, -1); c.closePath(); c.fill();
+      c.fillStyle = '#3A2616'; c.fillRect(-2, 3, 4, 6);
+    } else {
+      c.fillStyle = '#E9D9B8'; c.fillRect(-6, -3, 12, 12); c.fillRect(-8, -8, 4, 6); c.fillRect(-2, -8, 4, 6); c.fillRect(4, -8, 4, 6);
+      c.fillStyle = '#7CE08A'; c.beginPath(); c.moveTo(0, -1); c.lineTo(4, 4); c.lineTo(1.5, 4); c.lineTo(1.5, 8); c.lineTo(-1.5, 8); c.lineTo(-1.5, 4); c.lineTo(-4, 4); c.closePath(); c.fill();
+    }
+  } else if (kind === 'tax') {
+    for (const [cx, cy] of [[-3, 4], [3, 4], [0, -2]]) { c.fillStyle = '#F2C230'; circle(c, cx, cy, 5); c.fill(); c.strokeStyle = '#B88A12'; c.lineWidth = 1.2; c.stroke(); }
+  } else if (kind === 'muster') {
+    c.fillStyle = '#C96A3A'; c.beginPath(); c.moveTo(-8, -5); c.lineTo(8, -5); c.lineTo(6, 8); c.lineTo(-6, 8); c.closePath(); c.fill();
+    c.fillStyle = '#F2E4C8'; ell(c, 0, -5, 8, 3); c.fill();
+    c.strokeStyle = '#E9E4D8'; c.lineWidth = 2; c.beginPath(); c.moveTo(-10, -11); c.lineTo(-3, -6); c.moveTo(10, -11); c.lineTo(3, -6); c.stroke();
   } else if (kind === 'rush') {
     c.fillStyle = '#F1C59A'; circle(c, -2, -6, 4); c.fill();
     c.fillStyle = '#E9E4D8'; rr(c, -6, -2, 8, 10, 2); c.fill();
@@ -499,6 +541,36 @@ export function drawBuilding(c: Ctx, type: BuildingType, p: PlayerId, x: number,
     c.beginPath(); c.moveTo(-46, -32); c.quadraticCurveTo(0, -78, 46, -32); c.closePath(); tex(c, t.main, 'tile');
     c.fillStyle = t.light; c.beginPath(); c.moveTo(-30, -36); c.quadraticCurveTo(-10, -58, 0, -60); c.quadraticCurveTo(-12, -48, -16, -36); c.closePath(); c.fill();
     c.strokeStyle = '#FFF8E7'; c.lineWidth = 4; c.lineCap = 'round'; c.beginPath(); c.moveTo(-24, -10); c.quadraticCurveTo(-34, 0, -28, 10); c.moveTo(24, -10); c.quadraticCurveTo(34, 0, 28, 10); c.stroke();
+  } else if (type === 'lohar') {
+    // Blacksmith: stone forge, tiled roof, glowing hearth, chimney, anvil outside.
+    rr(c, -36, -28, 60, 42, 4); tex(c, '#CDBE9F', 'brick');
+    c.beginPath(); c.moveTo(-42, -26); c.lineTo(-30, -50); c.lineTo(18, -50); c.lineTo(30, -26); c.closePath(); tex(c, '#7A6A5A', 'tile');
+    c.beginPath(); c.rect(8, -70, 12, 24); tex(c, '#B8A888', 'brick');
+    const glow = 0.6 + 0.4 * Math.sin(clock * 7 + x);
+    c.beginPath(); c.moveTo(-22, 14); c.lineTo(-22, -6); c.quadraticCurveTo(-10, -20, 2, -6); c.lineTo(2, 14); c.closePath(); c.fillStyle = '#2A1A10'; c.fill();
+    c.fillStyle = `rgba(255,140,40,${0.6 + glow * 0.4})`; ell(c, -10, 8, 9, 5 + glow * 2); c.fill();
+    c.fillStyle = '#FFD23F'; ell(c, -10, 9, 4, 2.5); c.fill();
+    c.fillStyle = '#4A4650'; c.beginPath(); c.moveTo(26, 4); c.lineTo(44, 4); c.lineTo(40, 9); c.lineTo(40, 14); c.lineTo(30, 14); c.lineTo(30, 9); c.closePath(); c.fill(); c.strokeStyle = INK; c.lineWidth = 1.6; c.stroke();
+    rr(c, -34, -44, 16, 10, 2); fillStroke(c, t.main, 1.6);
+  } else if (type === 'yagya') {
+    // Magic hall: round pavilion with a blue dome and a sacred fire.
+    rr(c, -30, -22, 60, 36, 6); tex(c, '#E6DCF5', 'brick');
+    for (const px of [-22, -8, 8, 22]) { c.fillStyle = INK; rr(c, px - 4, -14, 8, 24, 4); c.fill(); }
+    c.beginPath(); c.moveTo(-36, -20); c.quadraticCurveTo(-30, -62, 0, -66); c.quadraticCurveTo(30, -62, 36, -20); c.closePath(); tex(c, '#5B6FD6', 'none');
+    c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 1.4; for (const k of [-0.6, 0, 0.6]) { c.beginPath(); c.moveTo(k * 32, -22); c.quadraticCurveTo(k * 26, -54, 0, -65); c.stroke(); }
+    const f = 1 + Math.sin(clock * 8 + x) * 0.15;
+    c.fillStyle = 'rgba(183,155,240,0.45)'; circle(c, 0, -78, 12 * f); c.fill();
+    c.beginPath(); c.moveTo(0, -66 - 22 * f); c.quadraticCurveTo(9 * f, -74, 5, -66); c.lineTo(-5, -66); c.quadraticCurveTo(-9 * f, -74, 0, -66 - 22 * f); c.closePath(); fillStroke(c, '#B79BF0', 1.5);
+    rr(c, -8, -32, 16, 8, 2); fillStroke(c, t.main, 1.6);
+  } else if (type === 'sabha') {
+    // Council hall: wide hall with columns, a pitched roof and a tall banner.
+    rr(c, -40, -24, 80, 38, 4); tex(c, wall, 'brick');
+    for (const px of [-28, -10, 10, 28]) { c.beginPath(); c.rect(px - 4, -22, 8, 34); tex(c, '#F4E8CE', 'none', px - 4, -22, 8, 34, 1.6); }
+    c.beginPath(); c.moveTo(-46, -22); c.lineTo(0, -56); c.lineTo(46, -22); c.closePath(); tex(c, t.main, 'tile');
+    c.fillStyle = '#E0A22A'; circle(c, 0, -34, 6); c.fill(); c.strokeStyle = INK; c.lineWidth = 1.5; c.stroke();
+    c.strokeStyle = INK; c.lineWidth = 2.5; c.beginPath(); c.moveTo(0, -56); c.lineTo(0, -86); c.stroke();
+    const w = Math.sin(clock * 5 + x) * 3;
+    c.beginPath(); c.moveTo(0, -86); c.quadraticCurveTo(12, -86 + w, 22, -80 + w); c.lineTo(0, -72); c.closePath(); fillStroke(c, t.light, 1.5);
   } else {
     c.fillStyle = '#3A2616'; ell(c, 0, 2, 30, 13); c.fill();
     c.strokeStyle = INK; c.lineWidth = 7; c.lineCap = 'round'; c.beginPath(); c.moveTo(-28, 6); c.lineTo(-22, -40); c.moveTo(28, 6); c.lineTo(22, -40); c.moveTo(-26, -38); c.lineTo(26, -38); c.stroke();
@@ -562,8 +634,16 @@ export function drawTower(c: Ctx, type: TowerType, p: PlayerId, x: number, y: nu
  * walk: a running clock while moving, 0 while standing.
  * atk:  0..1 through the current attack swing, or -1 when not attacking.
  */
-export function drawSoldier(c: Ctx, type: UnitType, p: PlayerId, walk: number, id: number, atk: number): void {
+/** Soldier colours by tier: tier 2 wears gold trim, tier 3 dark armour with gold. */
+function tierPalette(p: PlayerId, tier: number): { main: string; dark: string; light: string } {
   const t = TEAM[p];
+  if (tier <= 1) return t;
+  if (tier === 2) return { main: t.main, dark: t.dark, light: '#FFD86B' };
+  return { main: t.dark, dark: p === 0 ? '#6B2D0C' : '#0E2F45', light: '#FFE9A0' };
+}
+
+export function drawSoldier(c: Ctx, type: UnitType, p: PlayerId, walk: number, id: number, atk: number, tier = 1): void {
+  const t = tierPalette(p, tier);
   const leg = walk ? Math.sin(walk * 12 + id) * 4 : 0;
   const sway = walk ? Math.sin(walk * 12 + id) * 0.06 : Math.sin(walk + id) * 0;
   // Wind-up (0..0.35), strike (0.35..0.55), recover. `hit` peaks at the strike.

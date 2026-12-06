@@ -1,12 +1,14 @@
 // All balance numbers live here. Tuning the game should never need a change anywhere else.
 
 export type UnitType = 'sainik' | 'dhanvi' | 'ashva' | 'tapasvi' | 'gaja';
-export type BuildingType = 'barracks' | 'archery' | 'stable' | 'ashram' | 'gajshala' | 'mine';
+export type BuildingType = 'barracks' | 'archery' | 'stable' | 'ashram' | 'gajshala' | 'mine' | 'lohar' | 'yagya' | 'sabha';
+export type ResearchId = 'blade' | 'arrow' | 'armour' | 'health' | 'spellPower' | 'spellHaste' | 'sagePower' | 'turrets' | 'tax' | 'muster';
 export type TowerType = 'watch' | 'agni';
 export type SpellType = 'ulka' | 'amrit' | 'hima' | 'vega';
 
 export interface UnitDef {
   name: string;
+  tiers: [string, string, string];   // what this soldier is called from a level 1, 2 and 3 building
   role: string;
   value: number;       // gold worth, used for the kill bounty
   hp: number;
@@ -22,11 +24,11 @@ export interface UnitDef {
 }
 
 export const UNITS: Record<UnitType, UnitDef> = {
-  sainik:  { name: 'Sainik',  role: 'Foot soldier',  value: 20, hp: 90,  armour: 0, damage: 12, interval: 1.0, range: 26,  speed: 34, splash: 0,  gateMult: 1,   ranged: false, diver: false },
-  dhanvi:  { name: 'Dhanvi',  role: 'Archer',        value: 28, hp: 55,  armour: 0, damage: 9,  interval: 1.0, range: 150, speed: 32, splash: 0,  gateMult: 0.6, ranged: true,  diver: false },
-  ashva:   { name: 'Ashva',   role: 'Cavalry',       value: 45, hp: 175, armour: 2, damage: 24, interval: 0.9, range: 28,  speed: 62, splash: 0,  gateMult: 1,   ranged: false, diver: true  },
-  tapasvi: { name: 'Tapasvi', role: 'Sage',          value: 60, hp: 60,  armour: 0, damage: 36, interval: 2.0, range: 130, speed: 28, splash: 40, gateMult: 0.6, ranged: true,  diver: false },
-  gaja:    { name: 'Gaja',    role: 'War elephant',  value: 80, hp: 320, armour: 5, damage: 24, interval: 1.2, range: 30,  speed: 24, splash: 0,  gateMult: 2,   ranged: false, diver: false },
+  sainik:  { name: 'Sainik',  tiers: ['Sainik', 'Yoddha', 'Maharathi'], role: 'Foot soldier',  value: 20, hp: 90,  armour: 0, damage: 12, interval: 1.0, range: 26,  speed: 34, splash: 0,  gateMult: 1,   ranged: false, diver: false },
+  dhanvi:  { name: 'Dhanvi',  tiers: ['Dhanvi', 'Dhanurdhar', 'Divyastri'], role: 'Archer',        value: 28, hp: 55,  armour: 0, damage: 9,  interval: 1.0, range: 150, speed: 32, splash: 0,  gateMult: 0.6, ranged: true,  diver: false },
+  ashva:   { name: 'Ashva',   tiers: ['Ashva', 'Ashvarohi', 'Ashvapati'], role: 'Cavalry',       value: 45, hp: 175, armour: 2, damage: 24, interval: 0.9, range: 28,  speed: 62, splash: 0,  gateMult: 1,   ranged: false, diver: true  },
+  tapasvi: { name: 'Tapasvi', tiers: ['Tapasvi', 'Rishi', 'Maharishi'], role: 'Sage',          value: 60, hp: 60,  armour: 0, damage: 36, interval: 2.0, range: 130, speed: 28, splash: 40, gateMult: 0.6, ranged: true,  diver: false },
+  gaja:    { name: 'Gaja',    tiers: ['Gaja', 'Gajendra', 'Airavat'], role: 'War elephant',  value: 80, hp: 320, armour: 5, damage: 24, interval: 1.2, range: 30,  speed: 24, splash: 0,  gateMult: 2,   ranged: false, diver: false },
 };
 
 export interface BuildingDef {
@@ -38,15 +40,21 @@ export interface BuildingDef {
   spawnEvery: number;       // seconds between soldiers at level 1
   income: number;           // gold per second at level 1 (mine only)
   upgradeCosts: number[];   // cost of level 2, level 3
+  support: boolean;         // support buildings (mine, research) only fit the back row of plots
+  researches: ResearchId[]; // what can be researched here
 }
 
 export const BUILDINGS: Record<BuildingType, BuildingDef> = {
-  barracks: { name: 'Sainya Shivir', role: 'Trains foot soldiers',  cost: 100, buildTime: 3, unit: 'sainik',  spawnEvery: 7,  income: 0, upgradeCosts: [90, 150] },
-  archery:  { name: 'Dhanush Shala', role: 'Trains archers',        cost: 120, buildTime: 3, unit: 'dhanvi',  spawnEvery: 9,  income: 0, upgradeCosts: [100, 170] },
-  stable:   { name: 'Ashva Shala',   role: 'Trains cavalry',        cost: 170, buildTime: 4, unit: 'ashva',   spawnEvery: 11, income: 0, upgradeCosts: [140, 220] },
-  ashram:   { name: 'Ashram',        role: 'Trains sages (splash)', cost: 200, buildTime: 4, unit: 'tapasvi', spawnEvery: 15, income: 0, upgradeCosts: [160, 250] },
-  gajshala: { name: 'Gaj Shala',     role: 'Trains war elephants',  cost: 240, buildTime: 5, unit: 'gaja',    spawnEvery: 12, income: 0, upgradeCosts: [190, 300] },
-  mine:     { name: 'Khadan',        role: 'Gold mine: more income', cost: 150, buildTime: 4, unit: null,     spawnEvery: 0,  income: 3.5, upgradeCosts: [130, 210] },
+  barracks: { name: 'Sainya Shivir', role: 'Trains foot soldiers',  cost: 100, buildTime: 3, unit: 'sainik',  spawnEvery: 7,  income: 0, upgradeCosts: [90, 150], support: false, researches: [] },
+  archery:  { name: 'Dhanush Shala', role: 'Trains archers',        cost: 120, buildTime: 3, unit: 'dhanvi',  spawnEvery: 9,  income: 0, upgradeCosts: [100, 170], support: false, researches: [] },
+  stable:   { name: 'Ashva Shala',   role: 'Trains cavalry',        cost: 170, buildTime: 4, unit: 'ashva',   spawnEvery: 11, income: 0, upgradeCosts: [140, 220], support: false, researches: [] },
+  ashram:   { name: 'Ashram',        role: 'Trains sages (splash)', cost: 200, buildTime: 4, unit: 'tapasvi', spawnEvery: 15, income: 0, upgradeCosts: [160, 250], support: false, researches: [] },
+  gajshala: { name: 'Gaj Shala',     role: 'Trains war elephants',  cost: 240, buildTime: 5, unit: 'gaja',    spawnEvery: 12, income: 0, upgradeCosts: [190, 300], support: false, researches: [] },
+  mine:     { name: 'Khadan',        role: 'Gold mine: more income', cost: 150, buildTime: 4, unit: null,     spawnEvery: 0,  income: 3.5, upgradeCosts: [130, 210], support: true, researches: [] },
+  // Research buildings train nothing. Each sells permanent improvements for the rest of the match.
+  lohar: { name: 'Lohar Shala', role: 'Blacksmith: weapons and armour', cost: 160, buildTime: 4, unit: null, spawnEvery: 0, income: 0, upgradeCosts: [], support: true, researches: ['blade', 'arrow', 'armour', 'health'] },
+  yagya: { name: 'Yagya Shala', role: 'Magic: spells and sages',        cost: 160, buildTime: 4, unit: null, spawnEvery: 0, income: 0, upgradeCosts: [], support: true, researches: ['spellPower', 'spellHaste', 'sagePower'] },
+  sabha: { name: 'Sabha',       role: 'Council: towers, taxes, drills', cost: 160, buildTime: 4, unit: null, spawnEvery: 0, income: 0, upgradeCosts: [], support: true, researches: ['turrets', 'tax', 'muster'] },
 };
 
 export interface TowerDef { name: string; role: string; cost: number; damage: number; interval: number; range: number; splash: number; upgradeCosts: number[] }
@@ -59,7 +67,24 @@ export const TOWERS: Record<TowerType, TowerDef> = {
 };
 export const TOWER_ORDER: TowerType[] = ['watch', 'agni'];
 
-export const BUILDING_ORDER: BuildingType[] = ['barracks', 'archery', 'stable', 'ashram', 'gajshala', 'mine'];
+export const BUILDING_ORDER: BuildingType[] = ['barracks', 'archery', 'stable', 'ashram', 'gajshala', 'mine', 'lohar', 'yagya', 'sabha'];
+
+export interface ResearchDef { name: string; role: string; steps: [string, string, string]; costs: [number, number, number]; time: number; bonus: [number, number, number] }
+
+// Every research has three levels. `bonus` is the total effect at each level; what the number
+// means depends on the research (a share for most, flat points for armour, gold per second for tax).
+export const RESEARCH: Record<ResearchId, ResearchDef> = {
+  blade:      { name: 'Khadga',    role: 'Melee soldiers hit harder',        steps: ['+12% melee', '+24% melee', '+36% melee'],        costs: [110, 180, 270], time: 6, bonus: [0.12, 0.24, 0.36] },
+  arrow:      { name: 'Baan',      role: 'Archers hit harder',               steps: ['+12% archers', '+24% archers', '+36% archers'],       costs: [110, 180, 270], time: 6, bonus: [0.12, 0.24, 0.36] },
+  armour:     { name: 'Kavach',    role: 'All soldiers shrug off damage',    steps: ['-1 dmg taken', '-2 dmg taken', '-3 dmg taken'],            costs: [120, 200, 300], time: 6, bonus: [1, 2, 3] },
+  health:     { name: 'Bal',       role: 'New soldiers have more health',    steps: ['+12% health', '+24% health', '+36% health'],              costs: [120, 200, 300], time: 6, bonus: [0.12, 0.24, 0.36] },
+  spellPower: { name: 'Mantra',    role: 'Spells are stronger',              steps: ['+15% spells', '+30% spells', '+45% spells'],        costs: [120, 200, 300], time: 6, bonus: [0.15, 0.3, 0.45] },
+  spellHaste: { name: 'Dhyana',    role: 'Spells recharge sooner',           steps: ['-10% cooldown', '-20% cooldown', '-30% cooldown'],      costs: [110, 180, 270], time: 6, bonus: [0.1, 0.2, 0.3] },
+  sagePower:  { name: 'Tapas',     role: 'Sages and fire towers hit harder', steps: ['+15% sage, fire', '+30% sage, fire', '+45% sage, fire'], costs: [120, 200, 300], time: 6, bonus: [0.15, 0.3, 0.45] },
+  turrets:    { name: 'Durg Niti', role: 'Towers hit harder and reach further', steps: ['+15% towers', '+30% towers', '+45% towers'], costs: [120, 200, 300], time: 6, bonus: [0.15, 0.3, 0.45] },
+  tax:        { name: 'Kar',       role: 'More gold every second',           steps: ['+1.5 gold/s', '+3 gold/s', '+4.5 gold/s'],       costs: [130, 210, 320], time: 6, bonus: [1.5, 3, 4.5] },
+  muster:     { name: 'Abhyas',    role: 'Troop buildings train faster',     steps: ['10% faster', '20% faster', '30% faster'],        costs: [130, 210, 320], time: 6, bonus: [0.1, 0.2, 0.3] },
+};
 
 export interface SpellDef { name: string; role: string; cooldown: number; radius: number; damage: number; heal: number; slowFor: number; hasteFor: number }
 
@@ -82,7 +107,8 @@ export const RULES = {
   popCap: 36,               // soldiers alive per side; buildings wait when it is reached
   sellRefund: 0.5,          // share of everything spent on a building
   levelSpawnFactor: [1, 0.75, 0.55],   // spawn interval multiplier by building level
-  levelStatFactor: [1, 1.15, 1.3],     // hp and damage multiplier of soldiers by building level
+  levelStatFactor: [1, 1.3, 1.65],     // hp and damage multiplier of soldiers by building level (their tier)
+  frontPlots: 4,                       // plots 0..3 are the front row: troop buildings only
   levelIncomeFactor: [1, 1.8, 2.6],    // mine income multiplier by level
   gateArchers: { damage: 9, interval: 1.1, range: 130 },   // weak on purpose: real defence comes from towers
   towerLevelFactor: [1, 1.35, 1.7],   // tower damage multiplier by level

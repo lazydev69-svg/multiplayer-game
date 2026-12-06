@@ -5,7 +5,7 @@
 // what is in front of them on their own level, ranged troops and towers hit anything inside
 // their radius, including from a bridge onto the road below.
 
-import { BUILDINGS, RULES, SPELLS, TOWERS, UNITS, BuildingType, SpellType, TowerType, UnitType } from './data';
+import { BUILDINGS, RESEARCH, RULES, SPELLS, TOWERS, UNITS, BuildingType, ResearchId, SpellType, TowerType, UnitType } from './data';
 import { MAPS, MapDef, MapId, Pt, gatePos, onBridge, posOf, slotPos } from './maps';
 
 export type PlayerId = 0 | 1;
@@ -16,6 +16,7 @@ export type Input =
   | { type: 'sell'; plot: number }
   | { type: 'route'; plot: number; route: number }          // send this building's soldiers down another road
   | { type: 'rush'; plot: number }                          // buy one extra soldier right now
+  | { type: 'research'; plot: number; id: ResearchId }      // start a research in a research building
   | { type: 'tower'; slot: number; tower: TowerType }
   | { type: 'towerUp'; slot: number }
   | { type: 'towerSell'; slot: number }
@@ -31,6 +32,7 @@ export interface Building {
   spawnLeft: number;    // seconds until the next soldier
   route: number;        // which road its soldiers march down
   rushCd: number;       // seconds until "buy extra unit" is available again
+  research: { id: ResearchId; left: number } | null;   // what a research building is working on
 }
 
 export interface Tower { type: TowerType; level: number; spent: number; buildLeft: number; cooldown: number }
@@ -61,6 +63,7 @@ export interface Player {
   spellLevel: Record<SpellType, number>;   // 1..3
   gateCd: number;
   hold: boolean;        // true = soldiers gather outside the gate instead of marching
+  research: Record<ResearchId, number>;    // finished level of each research, 0..3
 }
 
 // Things that happened this tick. The sim does not need them; the client uses them for effects.
@@ -78,6 +81,7 @@ export type GameEvent =
   | { type: 'upgraded'; owner: PlayerId; plot: number }
   | { type: 'towerUpgraded'; owner: PlayerId; slot: number }
   | { type: 'spellUp'; owner: PlayerId; spell: SpellType }
+  | { type: 'researched'; owner: PlayerId; plot: number; id: ResearchId }
   | { type: 'rejected'; owner: PlayerId; reason: string };
 
 export interface GameState {
@@ -110,6 +114,7 @@ function newPlayer(map: MapDef): Player {
     spellLevel: { ulka: 1, amrit: 1, hima: 1, vega: 1 },
     gateCd: 0,
     hold: false,
+    research: { blade: 0, arrow: 0, armour: 0, health: 0, spellPower: 0, spellHaste: 0, sagePower: 0, turrets: 0, tax: 0, muster: 0 },
   };
 }
 
@@ -127,8 +132,25 @@ export function popOf(s: GameState, p: PlayerId): number {
   return n;
 }
 
+/** Total effect of a research for this player at its current level (0 if not researched). */
+export function bonus(pl: Player, id: ResearchId): number {
+  const level = pl.research[id];
+  return level > 0 ? RESEARCH[id].bonus[level - 1] : 0;
+}
+export function researchCost(pl: Player, id: ResearchId): number | null {
+  const level = pl.research[id];
+  return level < 3 ? RESEARCH[id].costs[level] : null;
+}
+/** Seconds between soldiers from this building, after its level and the training research. */
+export function spawnInterval(pl: Player, b: Building): number {
+  return BUILDINGS[b.type].spawnEvery * RULES.levelSpawnFactor[b.level - 1] * (1 - bonus(pl, 'muster'));
+}
+export function towerReach(pl: Player, t: Tower): number {
+  return TOWERS[t.type].range + pl.research.turrets * 12;
+}
+
 export function incomeOf(s: GameState, p: PlayerId): number {
-  let income = RULES.goldPerSec;
+  let income = RULES.goldPerSec + bonus(s.players[p], 'tax');
   for (const b of s.players[p].plots) {
     if (b && b.buildLeft <= 0) income += BUILDINGS[b.type].income * RULES.levelIncomeFactor[b.level - 1];
   }
@@ -152,7 +174,7 @@ export function spellUpCost(s: GameState, p: PlayerId, spell: SpellType): number
   return level - 1 < RULES.spellUpCosts.length ? RULES.spellUpCosts[level - 1] : null;
 }
 export function spellCooldown(s: GameState, p: PlayerId, spell: SpellType): number {
-  return SPELLS[spell].cooldown * RULES.spellCdFactor[s.players[p].spellLevel[spell] - 1];
+  return SPELLS[spell].cooldown * RULES.spellCdFactor[s.players[p].spellLevel[spell] - 1] * (1 - bonus(s.players[p], 'spellHaste'));
 }
 export function sellValue(b: { spent: number }): number { return Math.floor(b.spent * RULES.sellRefund); }
 
@@ -208,11 +230,22 @@ export function whyNot(s: GameState, p: PlayerId, input: Input): string | null {
     const def = BUILDINGS[input.building];
     if (!def) return 'unknown building';
     if (b) return 'plot taken';
+    if (def.support && input.plot < RULES.frontPlots) return 'front row is for troops';
     if (input.route !== undefined && !routeOk(s, input.route)) return 'bad route';
     return pl.gold < def.cost ? 'not enough gold' : null;
   }
   if (!b) return 'nothing there';
   if (input.type === 'route') return routeOk(s, input.route) ? null : 'bad route';
+  if (input.type === 'research') {
+    if (!BUILDINGS[b.type].researches.includes(input.id)) return 'not offered here';
+    if (b.buildLeft > 0) return 'still building';
+    if (b.research) return 'busy';
+    // Two buildings of one kind must not research the same thing at once.
+    if (pl.plots.some(o => o && o.research && o.research.id === input.id)) return 'busy';
+    const cost = researchCost(pl, input.id);
+    if (cost === null) return 'max level';
+    return pl.gold < cost ? 'not enough gold' : null;
+  }
   if (input.type === 'rush') {
     const cost = rushCost(b);
     if (cost === null) return 'trains nothing';
@@ -233,7 +266,7 @@ export function whyNot(s: GameState, p: PlayerId, input: Input): string | null {
 
 function spawn(s: GameState, p: PlayerId, b: Building, plot: number, rushed: boolean, events: GameEvent[]): void {
   const type = BUILDINGS[b.type].unit!;
-  const hp = Math.round(UNITS[type].hp * RULES.levelStatFactor[b.level - 1]);
+  const hp = Math.round(UNITS[type].hp * RULES.levelStatFactor[b.level - 1] * (1 + bonus(s.players[p], 'health')));
   const route = b.route < mapOf(s).routes.length ? b.route : 0;
   const at = posOf(mapOf(s), p, route, 0);
   const unit: Unit = { id: s.nextId++, owner: p, type, level: b.level, route, s: 0, x: at.x, y: at.y, up: false, hp, maxHp: hp, cooldown: 0, slowLeft: 0, hasteLeft: 0 };
@@ -250,7 +283,7 @@ function applyInput(s: GameState, p: PlayerId, input: Input, events: GameEvent[]
     case 'build': {
       const def = BUILDINGS[input.building];
       pl.gold -= def.cost;
-      pl.plots[input.plot] = { type: input.building, level: 1, spent: def.cost, buildLeft: def.buildTime, spawnLeft: def.spawnEvery * 0.4, route: input.route ?? mapOf(s).plotRoute[input.plot], rushCd: 0 };
+      pl.plots[input.plot] = { type: input.building, level: 1, spent: def.cost, buildLeft: def.buildTime, spawnLeft: def.spawnEvery * 0.4, route: input.route ?? mapOf(s).plotRoute[input.plot], rushCd: 0, research: null };
       return;
     }
     case 'upgrade': {
@@ -262,6 +295,12 @@ function applyInput(s: GameState, p: PlayerId, input: Input, events: GameEvent[]
     }
     case 'sell': pl.gold += sellValue(pl.plots[input.plot]!); pl.plots[input.plot] = null; return;
     case 'route': pl.plots[input.plot]!.route = input.route; return;
+    case 'research': {
+      const b = pl.plots[input.plot]!;
+      pl.gold -= researchCost(pl, input.id)!;
+      b.research = { id: input.id, left: RESEARCH[input.id].time };
+      return;
+    }
     case 'rush': {
       const b = pl.plots[input.plot]!;
       pl.gold -= rushCost(b)!;
@@ -291,7 +330,7 @@ function applyInput(s: GameState, p: PlayerId, input: Input, events: GameEvent[]
     case 'spell': {
       const def = SPELLS[input.spell];
       const level = pl.spellLevel[input.spell];
-      const power = RULES.spellPower[level - 1];
+      const power = RULES.spellPower[level - 1] * (1 + bonus(pl, 'spellPower'));
       pl.spellCd[input.spell] = spellCooldown(s, p, input.spell);
       for (const u of s.units) {
         if (dist(u, input) > def.radius + EPS) continue;
@@ -311,7 +350,7 @@ function applyInput(s: GameState, p: PlayerId, input: Input, events: GameEvent[]
 
 function damageUnit(s: GameState, target: Unit, raw: number, attacker: PlayerId, events: GameEvent[], bySpell = false): void {
   if (target.hp <= 0) return;
-  const dealt = bySpell ? raw : Math.max(1, raw - UNITS[target.type].armour);
+  const dealt = bySpell ? raw : Math.max(1, raw - UNITS[target.type].armour - bonus(s.players[target.owner], 'armour'));
   target.hp -= dealt;
   events.push({ type: 'hurt', id: target.id, amount: dealt, bySpell });
   if (target.hp <= 0) s.players[attacker].gold += UNITS[target.type].value * RULES.bounty;
@@ -382,11 +421,15 @@ export function step(s: GameState, inputs: [Input[], Input[]]): GameEvent[] {
         if (b.buildLeft <= 1e-9) { b.buildLeft = 0; events.push({ type: 'built', owner: p, plot }); }
         return;
       }
+      if (b.research) {
+        b.research.left -= DT;
+        if (b.research.left <= 1e-9) { pl.research[b.research.id]++; events.push({ type: 'researched', owner: p, plot, id: b.research.id }); b.research = null; }
+      }
       const def = BUILDINGS[b.type];
       if (!def.unit) return;
       b.spawnLeft = Math.max(0, b.spawnLeft - DT);
       if (b.spawnLeft <= 1e-9 && pop < RULES.popCap) {
-        b.spawnLeft = def.spawnEvery * RULES.levelSpawnFactor[b.level - 1];
+        b.spawnLeft = spawnInterval(pl, b);
         spawn(s, p, b, plot, false, events);
         pop++;
       }
@@ -407,7 +450,8 @@ export function step(s: GameState, inputs: [Input[], Input[]]): GameEvent[] {
     const def = UNITS[u.type];
     const enemy = (1 - u.owner) as PlayerId;
     const pace = (u.slowLeft > 0 ? RULES.slowFactor : 1) * (u.hasteLeft > 0 ? RULES.hasteFactor : 1);
-    const power = RULES.levelStatFactor[u.level - 1];
+    const mine = s.players[u.owner];
+    const power = RULES.levelStatFactor[u.level - 1] * (1 + (u.type === 'tapasvi' ? bonus(mine, 'sagePower') : def.ranged ? bonus(mine, 'arrow') : bonus(mine, 'blade')));
     u.cooldown = Math.max(0, u.cooldown - DT * pace);
     u.slowLeft = Math.max(0, u.slowLeft - DT);
     u.hasteLeft = Math.max(0, u.hasteLeft - DT);
@@ -471,10 +515,10 @@ export function step(s: GameState, inputs: [Input[], Input[]]): GameEvent[] {
     pl.towers.forEach((t, slot) => {
       if (!t || t.buildLeft > 0 || t.cooldown > 0) return;
       const def = TOWERS[t.type];
-      const best = nearestEnemy(s, p, slotPos(map, p, slot), def.range);
+      const best = nearestEnemy(s, p, slotPos(map, p, slot), towerReach(pl, t));
       if (!best) return;
       t.cooldown = def.interval;
-      const dmg = def.damage * RULES.towerLevelFactor[t.level - 1];
+      const dmg = def.damage * RULES.towerLevelFactor[t.level - 1] * (1 + bonus(pl, 'turrets')) * (t.type === 'agni' ? 1 + bonus(pl, 'sagePower') : 1);
       events.push({ type: 'towerShot', owner: p, slot, to: best.id, tower: t.type });
       if (def.splash > 0) {
         for (const e of s.units) if (e.owner !== p && e.hp > 0 && dist(e, best) <= def.splash + EPS) damageUnit(s, e, dmg, p, events);
