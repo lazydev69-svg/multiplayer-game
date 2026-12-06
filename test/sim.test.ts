@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BUILDINGS, RULES, UNITS } from '../sim/data';
 import { MAPS, MAP_ORDER, mirror, onBridge, posOf } from '../sim/maps';
 import { createBot } from '../sim/bot';
-import { createGame, holdPoints, incomeOf, mapOf, rushCost, step, whyNot, GameState, Input, Unit } from '../sim/sim';
+import { createGame, holdPoints, incomeOf, mapOf, outposts, rushCost, step, whyNot, GameState, Input, Unit } from '../sim/sim';
 
 function run(s: GameState, seconds: number, inputs: [Input[], Input[]] = [[], []]) {
   step(s, inputs);
@@ -144,6 +144,26 @@ describe('fighting in map space', () => {
     step(s, [[{ type: 'hold', on: false }], []]);
     for (let i = 0; i < 50; i++) step(s, [[], []]);
     expect(a.s).toBeGreaterThan(post.s);
+  });
+  it('an outpost goes to the side standing on it alone, stays taken, and pays gold', () => {
+    const s = createGame();
+    const at = outposts(mapOf(s))[0];
+    expect(s.posts).toEqual([null]);
+    const mid = mapOf(s).routes[0].total / 2;
+    const mine = place(s, 0, 'sainik', 0, mid);
+    expect(Math.hypot(mine.x - at.x, mine.y - at.y)).toBeLessThan(RULES.postReach);
+    const before = incomeOf(s, 0);
+    step(s, [[], []]);
+    expect(s.posts[0]).toBe(0);
+    expect(incomeOf(s, 0)).toBeCloseTo(before + RULES.postIncome, 5);
+    expect(incomeOf(s, 1)).toBeCloseTo(before, 5);
+    // Contested: nothing changes. Left empty: still mine. Enemy alone: flips.
+    const foe = place(s, 1, 'sainik', 0, mid, 5000);
+    step(s, [[], []]);
+    expect(s.posts[0]).toBe(0);
+    mine.hp = 0;
+    for (let i = 0; i < 5; i++) step(s, [[], []]);
+    expect(s.posts[0]).toBe(foe.hp > 0 ? 1 : 0);
   });
   it('flyers are out of reach of ground melee but not of archers', () => {
     const s = createGame();

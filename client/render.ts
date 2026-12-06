@@ -3,7 +3,7 @@
 
 import { BUILDINGS, BUILDING_ORDER, RESEARCH, RULES, SPELLS, TOWERS, TOWER_ORDER, UNITS, BuildingType, ResearchId, SpellType, TowerType, UnitType } from '../sim/data';
 import { posOf } from '../sim/maps';
-import { Building, GameEvent, GameState, PlayerId, Unit, researchCost, rushCost, sellValue, spawnInterval, suddenDeath, towerReach, towerUpgradeCost, upgradeCost, whyNot } from '../sim/sim';
+import { Building, GameEvent, GameState, PlayerId, Unit, outposts, researchCost, rushCost, sellValue, spawnInterval, suddenDeath, towerReach, towerUpgradeCost, upgradeCost, whyNot } from '../sim/sim';
 import { INK, SOLDIER_H, SOLDIER_W, TEAM, drawBridge, drawBuilding, drawGate, drawIcon, drawSoldier, drawTower, paintBackground, rr } from './art';
 import { BRIDGES, LANE_COLORS, MAP, PLOT_R, POND, ROADS, WALL_Y, WORLD_H, WORLD_W, gatesOf, holdPosts, plotPos, towerPos } from './map';
 
@@ -50,6 +50,7 @@ export class Renderer {
   private clock = 0;
   private dt = 0;
   private lastState: GameState | null = null;
+  private postTaken = new Map<number, number>();
   private canFilter = typeof (document.createElement('canvas').getContext('2d') as any).filter === 'string';
   me: PlayerId = 0;
   camY = WORLD_H;         // top of the view in map units; clamped every frame
@@ -69,7 +70,7 @@ export class Renderer {
 
   reset(): void {
     this.parts = []; this.shots = []; this.decals = []; this.corpses = []; this.floaters = [];
-    this.prevX.clear(); this.curX.clear(); this.attackAt.clear(); this.hurtAt.clear(); this.plotPop.clear(); this.towerFired.clear();
+    this.prevX.clear(); this.curX.clear(); this.attackAt.clear(); this.hurtAt.clear(); this.plotPop.clear(); this.towerFired.clear(); this.postTaken.clear();
     this.gateShake = [0, 0]; this.gateFell = [-1, -1]; this.quake = 0; this.flash = 0;
     this.camY = WORLD_H;
   }
@@ -183,6 +184,12 @@ export class Renderer {
         this.plotPop.set(`${e.owner}:${e.plot}`, this.clock);
         this.dust(q.x, q.y, 16, 'rgba(240,225,190,0.95)', 90);
         this.emit(8, () => ({ x: q.x + rand(-30, 30), y: q.y - rand(10, 60), vy: -40, life: 0.7, size: rand(5, 8), color: '#FFD23F', shape: 'star' as const, spin: 6 }));
+      } else if (e.type === 'post') {
+        const at = outposts(MAP)[e.post];
+        this.postTaken.set(e.post, this.clock);
+        this.emit(2, i => ({ x: at.x, y: at.y, life: 0.5 + i * 0.15, size: 10, grow: 200 - i * 50, color: i ? '#FFFFFF' : TEAM[e.owner].light, shape: 'ring' as const }));
+        const share = RULES.postIncome / s.posts.length;
+        this.floaters.push({ x: at.x, y: at.y - 60, t: 0, text: e.owner === this.me ? `Outpost taken  +${share}/s` : 'Enemy took the outpost', color: e.owner === this.me ? '#FFE27A' : '#FFB4A8', size: 15 });
       } else if (e.type === 'researched') {
         const q = plotPos(e.owner, e.plot);
         this.plotPop.set(`${e.owner}:${e.plot}`, this.clock);
@@ -457,7 +464,7 @@ export class Renderer {
         if (e.q.y < viewTop - 80 || e.q.y > viewTop + this.viewH + 110) continue;
         this.drawUnit(c, e.u, e.q.x, e.q.y, e.q.flip, e.moving);
       }
-      if (pass === 0) { for (const b of BRIDGES) drawBridge(c, b); this.drawRally(c, s, me); }
+      if (pass === 0) { for (const b of BRIDGES) drawBridge(c, b); this.drawPosts(c, s); this.drawRally(c, s, me); }
     }
 
     // Defence towers stand on the wall, in front of anything on the road behind them.
@@ -490,6 +497,30 @@ export class Renderer {
       c.fillStyle = g; c.fillRect(0, 0, this.canvas.width, this.canvas.height);
     }
     if (this.flash > 0) { c.fillStyle = `rgba(255,245,220,${Math.min(0.6, this.flash * 1.6)})`; c.fillRect(0, 0, this.canvas.width, this.canvas.height); }
+  }
+
+  /** Outposts: a stone marker in the middle of the road flying the colours of whoever holds it. */
+  private drawPosts(c: Ctx, s: GameState): void {
+    outposts(MAP).forEach((at, i) => {
+      const owner = s.posts[i];
+      const since = this.clock - (this.postTaken.get(i) ?? -9);
+      const pop = since < 0.5 ? 1 + Math.sin((since / 0.5) * Math.PI) * 0.35 : 1;
+      c.save(); c.translate(at.x - 46, at.y - 6);
+      const k = 0.5 + 0.5 * Math.sin(this.clock * 3 + i);
+      c.strokeStyle = owner === null ? 'rgba(255,255,255,0.5)' : TEAM[owner].light; c.globalAlpha = 0.55 + k * 0.3; c.lineWidth = 3; c.setLineDash([4, 7]);
+      c.beginPath(); c.ellipse(46, 6, RULES.postReach, RULES.postReach * 0.55, 0, 0, Math.PI * 2); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
+      c.scale(pop, pop);
+      c.fillStyle = 'rgba(50,30,15,0.28)'; c.beginPath(); c.ellipse(0, 4, 16, 6, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#CFC6B4'; c.strokeStyle = INK; c.lineWidth = 2;
+      c.beginPath(); c.moveTo(-12, 4); c.lineTo(-9, -14); c.lineTo(9, -14); c.lineTo(12, 4); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = '#F2C230'; c.beginPath(); c.arc(0, -5, 4.5, 0, Math.PI * 2); c.fill(); c.lineWidth = 1.2; c.stroke();
+      c.strokeStyle = INK; c.lineWidth = 4; c.beginPath(); c.moveTo(0, -14); c.lineTo(0, -52); c.stroke();
+      c.strokeStyle = '#8A5A2B'; c.lineWidth = 2; c.beginPath(); c.moveTo(0, -14); c.lineTo(0, -52); c.stroke();
+      const w = Math.sin(this.clock * 5 + i) * 3;
+      c.beginPath(); c.moveTo(0, -52); c.quadraticCurveTo(12, -54 + w, 24, -48 + w); c.lineTo(24, -34 + w); c.quadraticCurveTo(12, -38 + w, 0, -34); c.closePath();
+      c.fillStyle = owner === null ? '#E9E2D0' : TEAM[owner].main; c.fill(); c.strokeStyle = INK; c.lineWidth = 2; c.stroke();
+      c.restore();
+    });
   }
 
   /**

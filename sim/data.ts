@@ -29,7 +29,7 @@ export const UNITS: Record<UnitType, UnitDef> = {
   dhanvi:  { name: 'Dhanvi',  tiers: ['Dhanvi', 'Dhanurdhar', 'Divyastri'], role: 'Archer',        value: 28, hp: 55,  armour: 0, damage: 9,  interval: 1.0, range: 150, speed: 32, splash: 0,  gateMult: 0.6, ranged: true,  diver: false, flying: false },
   ashva:   { name: 'Ashva',   tiers: ['Ashva', 'Ashvarohi', 'Ashvapati'], role: 'Cavalry',       value: 45, hp: 175, armour: 2, damage: 24, interval: 0.9, range: 28,  speed: 62, splash: 0,  gateMult: 1,   ranged: false, diver: true,  flying: false },
   tapasvi: { name: 'Tapasvi', tiers: ['Tapasvi', 'Rishi', 'Maharishi'], role: 'Sage',          value: 60, hp: 60,  armour: 0, damage: 36, interval: 2.0, range: 130, speed: 28, splash: 40, gateMult: 0.6, ranged: true,  diver: false, flying: false },
-  gaja:    { name: 'Gaja',    tiers: ['Gaja', 'Gajendra', 'Airavat'], role: 'War elephant',  value: 80, hp: 320, armour: 5, damage: 24, interval: 1.2, range: 30,  speed: 24, splash: 0,  gateMult: 2,   ranged: false, diver: false, flying: false },
+  gaja:    { name: 'Gaja',    tiers: ['Gaja', 'Gajendra', 'Airavat'], role: 'War elephant',  value: 80, hp: 400, armour: 5, damage: 26, interval: 1.2, range: 30,  speed: 26, splash: 0,  gateMult: 2,   ranged: false, diver: false, flying: false },
   // Siege engine: outranges the gate archers and wall towers, slow and fragile. Kill it with troops.
   yantra:  { name: 'Yantra',  tiers: ['Yantra', 'Shataghni', 'Mahayantra'], role: 'Siege engine', value: 70, hp: 85,  armour: 0, damage: 40, interval: 3.2, range: 215, speed: 20, splash: 0,  gateMult: 2,   ranged: true,  diver: false, flying: false },
   // Flyer: swoops over the front line. Only ranged troops, towers, spells and other flyers can hit it.
@@ -129,6 +129,10 @@ export const RULES = {
   rushCostFactor: 0.55,     // "buy extra unit": share of the building's price for one soldier right now
   rushCooldown: 4,          // seconds before the same building can sell another
   rallyX: 80,               // while holding, new soldiers wait this far outside their own gate
+  postIncome: 8,            // gold per second shared out between the outposts on the map; the side holding one earns its share
+  postReach: 45,            // how close a soldier must stand to take an outpost
+  wearFrom: 120,            // seconds; from here gates wear out: every hit on a gate does more as the match drags on
+  wearPerMin: 0.5,          // extra gate damage per minute past wearFrom (0.5 = +50% each minute)
   suddenDeathAt: 360,       // seconds; from here gates crumble and their archers stop shooting
   suddenDeathDrain: 0.01,   // share of max gate HP lost per second
 };

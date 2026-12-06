@@ -69,6 +69,7 @@ export interface Player {
 
 // Things that happened this tick. The sim does not need them; the client uses them for effects.
 export type GameEvent =
+  | { type: 'post'; post: number; owner: PlayerId }
   | { type: 'attack'; from: number; to: number; ranged: boolean; owner: PlayerId }
   | { type: 'gateHit'; from: number; owner: PlayerId }
   | { type: 'gateShot'; owner: PlayerId; to: number }
@@ -91,6 +92,7 @@ export interface GameState {
   time: number;
   players: [Player, Player];
   units: Unit[];
+  posts: (PlayerId | null)[];   // who holds each outpost (see outposts)
   nextId: number;
   winner: PlayerId | 'draw' | null;
 }
@@ -121,10 +123,31 @@ function newPlayer(map: MapDef): Player {
 
 export function createGame(map: MapId = 'rajpath'): GameState {
   const def = MAPS[map];
-  return { map, tick: 0, time: 0, players: [newPlayer(def), newPlayer(def)], units: [], nextId: 1, winner: null };
+  return { map, tick: 0, time: 0, players: [newPlayer(def), newPlayer(def)], units: [], posts: outposts(def).map(() => null), nextId: 1, winner: null };
 }
 
 export const mapOf = (s: GameState): MapDef => MAPS[s.map];
+
+const postCache = new Map<string, Pt[]>();
+/**
+ * Outposts: one at the middle of every road (roads that cross there share one). A side takes an
+ * outpost by having soldiers next to it with no enemy there, keeps it until the enemy does the
+ * same, and earns gold while it holds it. Winning the middle therefore pays for the next push.
+ */
+export function outposts(map: MapDef): Pt[] {
+  let pts = postCache.get(map.name);
+  if (!pts) {
+    pts = [];
+    map.routes.forEach((route, r) => {
+      const at = posOf(map, 0, r, route.total / 2);
+      if (!pts!.some(q => Math.hypot(q.x - at.x, q.y - at.y) < 30)) pts!.push({ x: Math.round(at.x), y: Math.round(at.y) });
+    });
+    postCache.set(map.name, pts);
+  }
+  return pts;
+}
+/** Gate damage multiplier right now. Long matches wear the gates down so a breakthrough late on is decisive. */
+export function gateWear(s: GameState): number { return 1 + Math.max(0, s.time - RULES.wearFrom) / 60 * RULES.wearPerMin; }
 export function suddenDeath(s: GameState): boolean { return s.time >= RULES.suddenDeathAt; }
 
 export function popOf(s: GameState, p: PlayerId): number {
@@ -152,6 +175,7 @@ export function towerReach(pl: Player, t: Tower): number {
 
 export function incomeOf(s: GameState, p: PlayerId): number {
   let income = RULES.goldPerSec + bonus(s.players[p], 'tax');
+  for (const owner of s.posts) if (owner === p) income += RULES.postIncome / s.posts.length;
   for (const b of s.players[p].plots) {
     if (b && b.buildLeft <= 0) income += BUILDINGS[b.type].income * RULES.levelIncomeFactor[b.level - 1];
   }
@@ -211,6 +235,15 @@ export function holdPoints(map: MapDef, r: number): HoldPoint[] {
     holdCache.set(key, pts);
   }
   return pts;
+}
+
+function capturePosts(s: GameState, events: GameEvent[]): void {
+  outposts(mapOf(s)).forEach((at, i) => {
+    const near = [false, false];
+    for (const u of s.units) if (u.hp > 0 && dist(u, at) <= RULES.postReach + EPS) near[u.owner] = true;
+    const now = near[0] === near[1] ? s.posts[i] : near[0] ? 0 : 1;
+    if (now !== s.posts[i]) { s.posts[i] = now; events.push({ type: 'post', post: i, owner: now as PlayerId }); }
+  });
 }
 
 /** Why an input would be refused right now, or null if it is allowed. */
@@ -444,6 +477,7 @@ export function step(s: GameState, inputs: [Input[], Input[]]): GameEvent[] {
   for (const p of [0, 1] as PlayerId[]) {
     const pl = s.players[p];
     pl.gold += incomeOf(s, p) * DT;
+    if (p === 0) capturePosts(s, events);
     const recharge = sd ? RULES.suddenDeathRecharge : 1;
     for (const k of Object.keys(pl.spellCd) as SpellType[]) pl.spellCd[k] = Math.max(0, pl.spellCd[k] - DT * recharge);
     let pop = popOf(s, p);
@@ -526,8 +560,9 @@ export function step(s: GameState, inputs: [Input[], Input[]]): GameEvent[] {
     u.x = at.x; u.y = at.y; u.up = onBridge(map, u.route, u.s);
   }
   for (const h of hits) damageUnit(s, h.target, h.raw, h.attacker, events);
-  s.players[0].gateHp -= gateDamage[0];
-  s.players[1].gateHp -= gateDamage[1];
+  const wear = gateWear(s);
+  s.players[0].gateHp -= gateDamage[0] * wear;
+  s.players[1].gateHp -= gateDamage[1] * wear;
 
   // 4. Fort defences: each gate's own archers, then every finished tower. All of them stop in sudden death.
   for (const p of [0, 1] as PlayerId[]) {
